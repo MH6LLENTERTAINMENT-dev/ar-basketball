@@ -1,0 +1,1300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>AR Surface Basketball</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: #0b1120; color: #f8fafc;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden; user-select: none; -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .app { display: flex; flex-direction: column; width: 100%; height: 100dvh; height: 100vh; }
+    #stage-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #0f172a; }
+    #cam-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    #game { position: relative; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+    .hidden { display: none !important; }
+    .hud {
+      pointer-events: none; position: absolute;
+      top: max(10px, env(safe-area-inset-top)); left: 10px; right: 10px;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+      font-size: 13px;
+    }
+    .hud-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .chip {
+      padding: 5px 10px; border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.16);
+      background: rgba(15,23,42,0.72);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      font-variant-numeric: tabular-nums;
+    }
+    .chip .lbl { color: #94a3b8; margin-right: 4px; }
+    .chip.streak { border-color: rgba(245,158,11,0.55); background: rgba(245,158,11,0.22); color: #fcd34d; font-weight: 700; }
+    .chip.badge { color: #cbd5e1; font-weight: 600; }
+    .callout {
+      pointer-events: none; position: absolute; top: 62px; left: 50%;
+      transform: translateX(-50%) scale(0.9); opacity: 0;
+      padding: 6px 14px; border-radius: 999px; font-size: 15px; font-weight: 800;
+      letter-spacing: 0.03em; box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+      transition: all 180ms ease; white-space: nowrap;
+    }
+    .callout.show { opacity: 1; transform: translateX(-50%) scale(1); }
+    .bg-emerald-500 { background: #10b981; color: #fff; }
+    .bg-sky-500 { background: #0ea5e9; color: #fff; }
+    .bg-amber-500 { background: #f59e0b; color: #fff; }
+    .bg-orange-500 { background: #f97316; color: #fff; }
+    #ar-place-bar {
+      position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 14px; border-radius: 999px;
+      border: 1px solid rgba(56,189,248,0.55); background: rgba(15,23,42,0.86);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      font-size: 13px; color: #fff; white-space: nowrap; z-index: 20;
+    }
+    #btn-ar-anchor {
+      padding: 6px 12px; border: none; border-radius: 999px;
+      background: #0ea5e9; color: #fff; font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+    #ar-tune-bar {
+      position: absolute; bottom: 10px; left: 10px;
+      display: flex; align-items: center; gap: 10px;
+      padding: 6px 10px; border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.16); background: rgba(15,23,42,0.8);
+      backdrop-filter: blur(8px); font-size: 12px; color: #cbd5e1; z-index: 20;
+    }
+    #ar-tune-bar input[type="range"] { width: 76px; accent-color: #38bdf8; }
+    #btn-ar-move {
+      padding: 4px 9px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.2);
+      background: transparent; color: #fff; font-size: 12px; cursor: pointer;
+    }
+    #cam-notice {
+      position: absolute; left: 16px; right: 16px; top: 64px;
+      padding: 12px 14px; border-radius: 14px;
+      border: 1px solid rgba(245,158,11,0.45); background: rgba(15,23,42,0.95);
+      font-size: 13px; line-height: 1.45; text-align: center; z-index: 30;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+    }
+    #btn-notice-ok {
+      margin-top: 8px; padding: 6px 14px; border: none; border-radius: 8px;
+      background: #f97316; color: #fff; font-weight: 700; cursor: pointer;
+    }
+    #round-over {
+      position: absolute; inset: 0; background: rgba(0,0,0,0.55);
+      display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 30;
+    }
+    .ro-card {
+      width: 100%; max-width: 280px; padding: 18px; border-radius: 18px;
+      background: #1e293b; border: 1px solid rgba(255,255,255,0.16); text-align: center;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+    }
+    .ro-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+    .ro-box { background: #0f172a; padding: 10px; border-radius: 12px; }
+    .ro-box .v { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .ro-box .k { font-size: 12px; color: #94a3b8; }
+    #btn-play-again {
+      width: 100%; padding: 10px; border: none; border-radius: 10px;
+      background: #f97316; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer;
+    }
+    #swipe-hint {
+      pointer-events: none; position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+      padding: 6px 12px; border-radius: 999px; font-size: 12px; color: #e2e8f0;
+      border: 1px solid rgba(255,255,255,0.18); background: rgba(15,23,42,0.72);
+      white-space: nowrap;
+    }
+    .controls {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 8px 10px max(10px, env(safe-area-inset-bottom));
+      background: #0f172a; border-top: 1px solid rgba(255,255,255,0.12);
+      overflow-x: auto; white-space: nowrap;
+    }
+    .ctrl-group { display: flex; align-items: center; gap: 5px; }
+    .pill-btn {
+      padding: 7px 11px; border-radius: 9px;
+      border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(30,41,59,0.75); color: #cbd5e1;
+      font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+    .pill-btn.active { background: #f97316; border-color: #f97316; color: #fff; }
+    .pill-btn.muted { opacity: 0.55; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div id="stage-wrap">
+      <video id="cam-video" playsinline muted autoplay class="hidden"></video>
+      <canvas id="game"></canvas>
+
+      <div class="hud">
+        <div class="hud-group">
+          <div class="chip"><span class="lbl">Score</span><strong id="hud-score">0</strong></div>
+          <div class="chip"><span class="lbl">Best</span><strong id="hud-best">0</strong></div>
+          <div id="hud-streak-wrap" class="hidden chip streak">🔥 <span id="hud-streak">0</span></div>
+        </div>
+        <div class="hud-group">
+          <div id="hud-timer-wrap" class="hidden chip"><strong id="hud-timer">60</strong>s</div>
+          <div id="hud-surface-badge" class="chip badge">Floor</div>
+        </div>
+      </div>
+
+      <div id="callout" class="callout"></div>
+
+      <div id="ar-place-bar" class="hidden">
+        <span id="ar-place-text">Point at floor, bed, or table</span>
+        <button id="btn-ar-anchor" type="button">Place Hoop</button>
+      </div>
+
+      <div id="ar-tune-bar" class="hidden">
+        <label style="display:flex;align-items:center;gap:6px;">Size <input id="ar-scale" type="range" min="0.55" max="1.45" step="0.05" value="1.0" /></label>
+        <button id="btn-ar-move" type="button">Move</button>
+      </div>
+
+      <div id="cam-notice" class="hidden">
+        <div id="cam-notice-msg">Camera permission was blocked or unavailable — make sure you open this page over <strong>https://</strong> in Chrome and allow Camera access, or keep playing in 3D Room mode!</div>
+        <button id="btn-notice-ok" type="button">Got it</button>
+      </div>
+
+      <div id="round-over" class="hidden">
+        <div class="ro-card">
+          <div style="font-size:16px;font-weight:800;">Time’s Up!</div>
+          <div class="ro-grid">
+            <div class="ro-box"><div class="k">Score</div><div id="ro-score" class="v">0</div></div>
+            <div class="ro-box"><div class="k">Best</div><div id="ro-best" class="v">0</div></div>
+          </div>
+          <button id="btn-play-again" type="button">Play Again (60s)</button>
+        </div>
+      </div>
+
+      <div id="swipe-hint">Swipe up on ball to shoot</div>
+    </div>
+
+    <div class="controls">
+      <div class="ctrl-group">
+        <button data-surf="floor" type="button" class="pill-btn surf-btn">Floor</button>
+        <button data-surf="bed" type="button" class="pill-btn surf-btn">Bed</button>
+        <button data-surf="table" type="button" class="pill-btn surf-btn">Table</button>
+        <button id="btn-cam" type="button" class="pill-btn">Camera AR</button>
+      </div>
+      <div class="ctrl-group">
+        <button id="btn-mode" type="button" class="pill-btn">60s Mode</button>
+        <button id="btn-move-hoop" type="button" class="pill-btn">Moving</button>
+        <button id="btn-sfx" type="button" class="pill-btn">Sound</button>
+        <button id="btn-full" type="button" class="pill-btn">Full</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const stageWrap = document.getElementById('stage-wrap');
+      const canvas = document.getElementById('game');
+      const ctx = canvas.getContext('2d');
+      const camVideo = document.getElementById('cam-video');
+
+      const hudScore = document.getElementById('hud-score');
+      const hudBest = document.getElementById('hud-best');
+      const hudStreak = document.getElementById('hud-streak');
+      const hudStreakWrap = document.getElementById('hud-streak-wrap');
+      const hudTimerWrap = document.getElementById('hud-timer-wrap');
+      const hudTimer = document.getElementById('hud-timer');
+      const hudSurfaceBadge = document.getElementById('hud-surface-badge');
+      const callout = document.getElementById('callout');
+      const swipeHint = document.getElementById('swipe-hint');
+
+      const arPlaceBar = document.getElementById('ar-place-bar');
+      const arTuneBar = document.getElementById('ar-tune-bar');
+      const arScaleInput = document.getElementById('ar-scale');
+      const btnArAnchor = document.getElementById('btn-ar-anchor');
+      const btnArMove = document.getElementById('btn-ar-move');
+      const camNotice = document.getElementById('cam-notice');
+      const btnNoticeOk = document.getElementById('btn-notice-ok');
+      const roundOver = document.getElementById('round-over');
+      const roScore = document.getElementById('ro-score');
+      const roBest = document.getElementById('ro-best');
+      const btnPlayAgain = document.getElementById('btn-play-again');
+
+      const surfBtns = Array.from(document.querySelectorAll('.surf-btn'));
+      const btnCam = document.getElementById('btn-cam');
+      const btnMode = document.getElementById('btn-mode');
+      const btnMoveHoop = document.getElementById('btn-move-hoop');
+      const btnSfx = document.getElementById('btn-sfx');
+      const btnFull = document.getElementById('btn-full');
+
+      // Surface physics & visual profiles
+      const SURFACES = {
+        floor: {
+          label: 'Floor',
+          gravity: 9.8,
+          restitution: 0.72,
+          friction: 0.86,
+          hoopZ: 6.2,
+          rimY: 3.05,
+          camY: 1.85,
+          cushionRipple: false,
+          hoopScale: 1.0,
+        },
+        bed: {
+          label: 'Bed',
+          gravity: 9.3,
+          restitution: 0.36,
+          friction: 0.65,
+          hoopZ: 5.5,
+          rimY: 2.65,
+          camY: 1.72,
+          cushionRipple: true,
+          hoopScale: 0.92,
+        },
+        table: {
+          label: 'Table',
+          gravity: 10.6,
+          restitution: 0.64,
+          friction: 0.88,
+          hoopZ: 4.9,
+          rimY: 2.38,
+          camY: 1.56,
+          cushionRipple: false,
+          hoopScale: 0.86,
+        },
+      };
+
+      const BEST_KEY = 'ar_bball_best_v1';
+      let bestScore = 0;
+      try { bestScore = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; } catch {}
+      hudBest.textContent = String(bestScore);
+
+      // Game State
+      const state = {
+        surface: 'floor',
+        cameraOn: false,
+        camStream: null,
+        arPlaced: false,
+        arAnchorX: 0,
+        arAnchorY: 0,
+        arScale: 1.0,
+        arcadeMode: false,
+        timeLeft: 60,
+        roundEnded: false,
+        movingHoop: false,
+        sfx: true,
+        score: 0,
+        streak: 0,
+        hoopX: 0,
+        hoopPhase: 0,
+        isLight: document.documentElement.classList.contains('light'),
+        hintDismissed: false,
+        time: 0,
+        lastFrame: performance.now(),
+        netShake: 0,
+        netDirX: 0,
+        boardFlash: 0,
+        rimFlash: 0,
+        ripples: [],
+        particles: [],
+        trail: [],
+      };
+
+      function readTheme() { state.isLight = false; return;
+        const clsLight = document.documentElement.classList.contains('light');
+        const bg = getComputedStyle(document.documentElement).getPropertyValue('--background').trim();
+        let light = clsLight;
+        if (!light && bg.startsWith('#') && bg.length >= 7) {
+          const r = parseInt(bg.slice(1, 3), 16);
+          const g = parseInt(bg.slice(3, 5), 16);
+          const b = parseInt(bg.slice(5, 7), 16);
+          if ((r * 299 + g * 587 + b * 114) / 1000 > 140) light = true;
+        }
+        state.isLight = light;
+      }
+      readTheme();
+      window.addEventListener('themechange', readTheme);
+
+      // Procedural Web Audio Synthesizer (zero external files!)
+      let audioCtx = null;
+      function unlockAudio() {
+        if (!state.sfx) return;
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      }
+
+      function playBounce(speed) {
+        if (!state.sfx || !audioCtx) return;
+        const vol = Math.min(0.45, Math.max(0.05, speed * 0.06));
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        const isBed = state.surface === 'bed';
+        const isTable = state.surface === 'table';
+        osc.type = isBed ? 'sine' : 'triangle';
+        const f0 = isBed ? 92 : (isTable ? 185 : 138);
+        const f1 = isBed ? 42 : (isTable ? 68 : 52);
+        osc.frequency.setValueAtTime(f0, now);
+        osc.frequency.exponentialRampToValueAtTime(f1, now + (isBed ? 0.14 : 0.09));
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + (isBed ? 0.16 : 0.11));
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(now); osc.stop(now + 0.18);
+      }
+
+      function playRim(speed) {
+        if (!state.sfx || !audioCtx) return;
+        const now = audioCtx.currentTime;
+        const vol = Math.min(0.28, Math.max(0.04, speed * 0.04));
+        [520, 790].forEach((f, i) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f, now);
+          osc.frequency.exponentialRampToValueAtTime(f * 0.92, now + 0.14);
+          gain.gain.setValueAtTime(vol * (i ? 0.5 : 1), now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+          osc.connect(gain); gain.connect(audioCtx.destination);
+          osc.start(now); osc.stop(now + 0.17);
+        });
+      }
+
+      function playBackboard(speed) {
+        if (!state.sfx || !audioCtx) return;
+        const now = audioCtx.currentTime;
+        const vol = Math.min(0.32, Math.max(0.05, speed * 0.045));
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(165, now);
+        osc.frequency.exponentialRampToValueAtTime(58, now + 0.07);
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(now); osc.stop(now + 0.09);
+      }
+
+      function playSwish() {
+        if (!state.sfx || !audioCtx) return;
+        const now = audioCtx.currentTime;
+        const bufSize = Math.floor(audioCtx.sampleRate * 0.24);
+        const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / bufSize);
+        const src = audioCtx.createBufferSource();
+        src.buffer = buf;
+        const filt = audioCtx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(1800, now);
+        filt.frequency.exponentialRampToValueAtTime(3400, now + 0.2);
+        filt.Q.value = 1.3;
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        src.connect(filt); filt.connect(gain); gain.connect(audioCtx.destination);
+        src.start(now);
+      }
+
+      function playScoreChime(streak) {
+        if (!state.sfx || !audioCtx) return;
+        const now = audioCtx.currentTime;
+        const base = streak >= 3 ? [523.25, 659.25, 783.99, 1046.5] : [523.25, 659.25];
+        base.forEach((f, i) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'triangle';
+          const t0 = now + i * 0.055;
+          osc.frequency.setValueAtTime(f, t0);
+          gain.gain.setValueAtTime(0.14, t0);
+          gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.26);
+          osc.connect(gain); gain.connect(audioCtx.destination);
+          osc.start(t0); osc.stop(t0 + 0.28);
+        });
+      }
+
+      // Basketball Physics Object
+      const ball = {
+        x: 0, y: 1.05, z: 1.55,
+        vx: 0, vy: 0, vz: 0,
+        r: 0.255,
+        spinX: 0, spinZ: 0,
+        rotX: 0, rotZ: 0,
+        flying: false,
+        scored: false,
+        hitRim: false,
+        hitBoard: false,
+        resetTimer: 0,
+      };
+
+      function resetBall() {
+        const s = SURFACES[state.surface];
+        ball.x = 0;
+        ball.y = s.camY - 0.82;
+        ball.z = 1.58;
+        ball.vx = 0; ball.vy = 0; ball.vz = 0;
+        ball.spinX = 0; ball.spinZ = 0;
+        ball.flying = false;
+        ball.scored = false;
+        ball.hitRim = false;
+        ball.hitBoard = false;
+        ball.resetTimer = 0;
+        state.trail.length = 0;
+      }
+
+      function hoopGeom() {
+        const s = SURFACES[state.surface];
+        const sc = s.hoopScale * (state.cameraOn ? state.arScale : 1.0);
+        const hz = s.hoopZ;
+        const rimZ = hz - 0.52 * sc;
+        const rimY = s.rimY * sc;
+        const rimR = 0.49 * sc;
+        const rimTube = 0.045 * sc;
+        const boardW = 2.08 * sc;
+        const boardH = 1.42 * sc;
+        const boardZ = hz - 0.04 * sc;
+        const boardY = rimY + 0.48 * sc;
+        return { hx: state.hoopX, hz, rimZ, rimY, rimR, rimTube, boardW, boardH, boardZ, boardY, sc };
+      }
+
+      resetBall();
+
+      // UI Helpers
+      let calloutTimer = null;
+      function showCallout(text, colorClass) {
+        callout.textContent = text;
+        callout.className = `callout show ${colorClass}`;
+        if (calloutTimer) clearTimeout(calloutTimer);
+        calloutTimer = setTimeout(() => {
+          callout.classList.remove("show");
+        }, 950);
+      }
+
+      function updateHUD() {
+        hudScore.textContent = String(state.score);
+        hudBest.textContent = String(bestScore);
+        hudStreakWrap.classList.toggle('hidden', state.streak < 2);
+        hudStreak.textContent = String(state.streak);
+        hudTimerWrap.classList.toggle('hidden', !state.arcadeMode);
+        hudTimer.textContent = String(Math.ceil(state.timeLeft));
+        hudSurfaceBadge.textContent = state.cameraOn ? `AR · ${SURFACES[state.surface].label}` : SURFACES[state.surface].label;
+      }
+
+      function syncButtons() {
+        const on = 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]';
+        const off = 'bg-transparent text-[var(--muted-foreground)] border-[var(--card-border)] hover:text-[var(--foreground)]';
+        surfBtns.forEach(b => {
+          b.className = `pill-btn surf-btn ${b.dataset.surf === state.surface ? "active" : ""}`;
+        });
+        btnCam.className = `pill-btn ${state.cameraOn ? "active" : ""}`;
+        btnCam.textContent = state.cameraOn ? 'Stop AR' : 'Camera AR';
+        btnMode.textContent = state.arcadeMode ? 'Free Play' : '60s Mode';
+        btnMode.className = `pill-btn ${state.arcadeMode ? "active" : ""}`;
+        btnMoveHoop.className = `pill-btn ${state.movingHoop ? "active" : ""}`;
+        btnSfx.textContent = state.sfx ? 'Sound' : 'Muted';
+        btnSfx.className = `pill-btn ${state.sfx ? "" : "muted"}`;
+
+        arPlaceBar.classList.toggle('hidden', !(state.cameraOn && !state.arPlaced));
+        arTuneBar.classList.toggle('hidden', !(state.cameraOn && state.arPlaced));
+        updateHUD();
+      }
+
+      surfBtns.forEach(b => {
+        b.addEventListener('click', () => {
+          unlockAudio();
+          state.surface = b.dataset.surf;
+          state.ripples.length = 0;
+          resetBall();
+          syncButtons();
+        });
+      });
+
+      async function stopCamera() {
+        if (state.camStream) {
+          state.camStream.getTracks().forEach(tr => tr.stop());
+          state.camStream = null;
+        }
+        camVideo.srcObject = null;
+        camVideo.classList.add('hidden');
+        state.cameraOn = false;
+        state.arPlaced = false;
+        syncButtons();
+      }
+
+      btnCam.addEventListener('click', async () => {
+        unlockAudio();
+        if (state.cameraOn) {
+          await stopCamera();
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          camNotice.classList.remove('hidden');
+          return;
+        }
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false,
+          });
+          state.camStream = stream;
+          camVideo.srcObject = stream;
+          await camVideo.play();
+          camVideo.classList.remove('hidden');
+          state.cameraOn = true;
+          state.arPlaced = false;
+          state.arAnchorX = 0;
+          state.arAnchorY = 0;
+          syncButtons();
+        } catch {
+          camNotice.classList.remove('hidden');
+        }
+      });
+
+      btnNoticeOk.addEventListener('click', () => camNotice.classList.add('hidden'));
+      btnArAnchor.addEventListener('click', () => {
+        unlockAudio();
+        state.arPlaced = true;
+        resetBall();
+        syncButtons();
+        showCallout('Hoop Placed!', 'bg-sky-500 text-white');
+      });
+      btnArMove.addEventListener('click', () => {
+        state.arPlaced = false;
+        syncButtons();
+      });
+      arScaleInput.addEventListener('input', () => {
+        state.arScale = parseFloat(arScaleInput.value) || 1.0;
+      });
+
+      function startArcade() {
+        state.arcadeMode = true;
+        state.score = 0;
+        state.streak = 0;
+        state.timeLeft = 60;
+        state.roundEnded = false;
+        roundOver.classList.add('hidden');
+        resetBall();
+        syncButtons();
+      }
+
+      btnMode.addEventListener('click', () => {
+        unlockAudio();
+        if (state.arcadeMode) {
+          state.arcadeMode = false;
+          state.roundEnded = false;
+          roundOver.classList.add('hidden');
+          syncButtons();
+        } else {
+          startArcade();
+        }
+      });
+      btnPlayAgain.addEventListener('click', startArcade);
+
+      btnMoveHoop.addEventListener('click', () => {
+        state.movingHoop = !state.movingHoop;
+        if (!state.movingHoop) state.hoopX = 0;
+        syncButtons();
+      });
+      btnSfx.addEventListener('click', () => {
+        state.sfx = !state.sfx;
+        if (state.sfx) unlockAudio();
+        syncButtons();
+      });
+      btnFull.addEventListener('click', () => {
+        if (!document.fullscreenElement) {
+          stageWrap.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      });
+      syncButtons();
+
+      // Canvas Sizing
+      let W = 600, H = 380;
+      function resize() {
+        const rect = stageWrap.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        W = Math.max(200, rect.width);
+        H = Math.max(200, rect.height);
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      resize();
+      window.addEventListener('resize', resize);
+
+      // 3D Perspective Projection (camera at (0, camY, 0), looking along +Z)
+      function proj(x, y, z) {
+        const s = SURFACES[state.surface];
+        const f = Math.min(W * 0.92, H * 1.18);
+        const cz = Math.max(0.25, z);
+        const k = f / cz;
+        const horizon = H * 0.44 + (state.cameraOn ? state.arAnchorY : 0);
+        const cx = W * 0.5 + (state.cameraOn ? state.arAnchorX : 0);
+        return [cx + x * k, horizon - (y - s.camY) * k, k];
+      }
+
+      // Swipe / Drag to Shoot Input
+      const drag = { active: false, startX: 0, startY: 0, currX: 0, currY: 0, startT: 0 };
+
+      function computeLaunchVel() {
+        const s = SURFACES[state.surface];
+        const hg = hoopGeom();
+        const dx = drag.currX - drag.startX;
+        const dy = drag.startY - drag.currY; // positive when dragging UP
+        const normDy = Math.max(0.05, Math.min(1.5, dy / (H * 0.34)));
+        const normDx = Math.max(-1.0, Math.min(1.0, dx / (W * 0.42)));
+
+        // Realistic high-arc basketball parabola (~52° entry angle!)
+        const distZ = hg.rimZ - ball.z;
+        const tFlight = 1.18;
+        const heightGain = hg.rimY - ball.y;
+        // At sweet spot normDy = 0.90, land dead-center inside the rim with a steep rainbow drop!
+        const aimDelta = (normDy - 0.90) * 1.18;
+        const vzBase = distZ / tFlight;
+        const vz = Math.max(2.2, vzBase + aimDelta * 0.55);
+        const vyNeeded = (heightGain + 0.5 * s.gravity * tFlight * tFlight) / tFlight;
+        const vy = vyNeeded + aimDelta * 1.25;
+        const vx = normDx * (hg.rimZ * 0.58);
+        return { vx, vy, vz };
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        unlockAudio();
+        if (state.cameraOn && !state.arPlaced) {
+          // Move AR reticle toward tap
+          const rect = canvas.getBoundingClientRect();
+          state.arAnchorX = (e.clientX - rect.left - W * 0.5) * 0.55;
+          state.arAnchorY = (e.clientY - rect.top - H * 0.48) * 0.45;
+          return;
+        }
+        if (ball.flying || state.roundEnded) return;
+        drag.active = true;
+        drag.startX = e.clientX;
+        drag.startY = e.clientY;
+        drag.currX = e.clientX;
+        drag.currY = e.clientY;
+        drag.startT = performance.now();
+        canvas.setPointerCapture(e.pointerId);
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!drag.active) return;
+        drag.currX = e.clientX;
+        drag.currY = e.clientY;
+      });
+
+      function releaseShot() {
+        if (!drag.active) return;
+        drag.active = false;
+        const dy = drag.startY - drag.currY;
+        if (dy < 22) return; // accidental tap
+        const v = computeLaunchVel();
+        ball.vx = v.vx;
+        ball.vy = v.vy;
+        ball.vz = v.vz;
+        ball.spinX = -7.5;
+        ball.spinZ = -v.vx * 1.4;
+        ball.flying = true;
+        ball.scored = false;
+        ball.hitRim = false;
+        ball.hitBoard = false;
+        ball.resetTimer = 0;
+        if (!state.hintDismissed) {
+          state.hintDismissed = true;
+          swipeHint.style.opacity = '0';
+          swipeHint.style.transition = 'opacity 350ms ease';
+        }
+      }
+      canvas.addEventListener('pointerup', releaseShot);
+      canvas.addEventListener('pointercancel', () => { drag.active = false; });
+
+      // Burst particles on score / rim hit
+      function spawnBurst(x, y, z, color, count = 16) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const sp = 1.2 + Math.random() * 2.8;
+          state.particles.push({
+            x, y, z,
+            vx: Math.cos(a) * sp,
+            vy: 1.5 + Math.random() * 2.8,
+            vz: Math.sin(a) * sp * 0.6,
+            life: 1.0,
+            color,
+            size: 2.5 + Math.random() * 3.5,
+          });
+        }
+      }
+
+      // Physics Step (4 substeps per frame to prevent rim/backboard tunneling!)
+      function stepPhysics(dt) {
+        const s = SURFACES[state.surface];
+        const hg = hoopGeom();
+
+        // Moving hoop animation
+        if (state.movingHoop || (state.arcadeMode && state.score >= 8)) {
+          state.hoopPhase += dt * (state.score >= 16 ? 1.55 : 1.05);
+          state.hoopX = Math.sin(state.hoopPhase) * 1.45;
+        } else {
+          state.hoopX += (0 - state.hoopX) * Math.min(1, dt * 6);
+        }
+
+        // Timers & feedback decay
+        state.netShake *= Math.pow(0.06, dt);
+        state.boardFlash = Math.max(0, state.boardFlash - dt * 3.5);
+        state.rimFlash = Math.max(0, state.rimFlash - dt * 4.0);
+
+        if (state.arcadeMode && !state.roundEnded) {
+          state.timeLeft -= dt;
+          if (state.timeLeft <= 0) {
+            state.timeLeft = 0;
+            state.roundEnded = true;
+            roScore.textContent = String(state.score);
+            roBest.textContent = String(bestScore);
+            roundOver.classList.remove('hidden');
+          }
+          hudTimer.textContent = String(Math.ceil(state.timeLeft));
+        }
+
+        // Update particles & surface ripples
+        for (let i = state.particles.length - 1; i >= 0; i--) {
+          const p = state.particles[i];
+          p.vy -= s.gravity * 0.65 * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.z += p.vz * dt;
+          p.life -= dt * 1.45;
+          if (p.life <= 0) state.particles.splice(i, 1);
+        }
+        for (let i = state.ripples.length - 1; i >= 0; i--) {
+          const rp = state.ripples[i];
+          rp.r += dt * 1.8;
+          rp.alpha -= dt * 1.5;
+          if (rp.alpha <= 0) state.ripples.splice(i, 1);
+        }
+
+        if (!ball.flying) {
+          ball.rotX += dt * 0.55;
+          return;
+        }
+
+        const sub = 4;
+        const hdt = dt / sub;
+        for (let k = 0; k < sub; k++) {
+          const prevY = ball.y;
+          const prevZ = ball.z;
+          ball.vy -= s.gravity * hdt;
+          ball.x += ball.vx * hdt;
+          ball.y += ball.vy * hdt;
+          ball.z += ball.vz * hdt;
+          ball.rotX += ball.spinX * hdt;
+          ball.rotZ += ball.spinZ * hdt;
+
+          // Floor / Bed / Table surface bounce
+          if (ball.y - ball.r < 0) {
+            ball.y = ball.r;
+            const imp = Math.abs(ball.vy);
+            if (imp > 0.65) {
+              playBounce(imp);
+              if (s.cushionRipple) {
+                state.ripples.push({ x: ball.x, z: ball.z, r: 0.16, alpha: 0.65 });
+              }
+            }
+            ball.vy = Math.abs(ball.vy) * s.restitution;
+            ball.vx *= s.friction;
+            ball.vz *= s.friction;
+            ball.spinX *= 0.82;
+            if (ball.vy < 0.38) ball.vy = 0;
+          }
+
+          // Backboard plane collision
+          const bMinX = hg.hx - hg.boardW * 0.5;
+          const bMaxX = hg.hx + hg.boardW * 0.5;
+          const bMinY = hg.boardY - hg.boardH * 0.5;
+          const bMaxY = hg.boardY + hg.boardH * 0.5;
+          if (prevZ + ball.r <= hg.boardZ + 0.08 && ball.z + ball.r >= hg.boardZ &&
+              ball.x >= bMinX - ball.r * 0.4 && ball.x <= bMaxX + ball.r * 0.4 &&
+              ball.y >= bMinY - ball.r * 0.4 && ball.y <= bMaxY + ball.r * 0.4 &&
+              ball.vz > 0) {
+            ball.z = hg.boardZ - ball.r;
+            playBackboard(Math.abs(ball.vz));
+            ball.vz = -ball.vz * 0.64;
+            ball.vx *= 0.82;
+            ball.vy *= 0.86;
+            ball.hitBoard = true;
+            state.boardFlash = 1.0;
+          }
+
+          // Rim torus ring collision (horizontal ring around (hg.hx, hg.rimY, hg.rimZ))
+          const rx = ball.x - hg.hx;
+          const rz = ball.z - hg.rimZ;
+          const rDist = Math.hypot(rx, rz);
+          const clampR = rDist > 0.0001 ? rDist : 0.0001;
+          const cpx = hg.hx + (rx / clampR) * hg.rimR;
+          const cpz = hg.rimZ + (rz / clampR) * hg.rimR;
+          const dx = ball.x - cpx;
+          const dy = ball.y - hg.rimY;
+          const dz = ball.z - cpz;
+          const dist = Math.hypot(dx, dy, dz);
+          const minDist = ball.r + hg.rimTube;
+          if (dist < minDist && dist > 0.0001) {
+            const nx = dx / dist, ny = dy / dist, nz = dz / dist;
+            ball.x = cpx + nx * minDist;
+            ball.y = hg.rimY + ny * minDist;
+            ball.z = cpz + nz * minDist;
+            const vn = ball.vx * nx + ball.vy * ny + ball.vz * nz;
+            if (vn < 0) {
+              playRim(Math.abs(vn));
+              const e = 0.62;
+              ball.vx -= (1 + e) * vn * nx;
+              ball.vy -= (1 + e) * vn * ny;
+              ball.vz -= (1 + e) * vn * nz;
+              ball.hitRim = true;
+              state.rimFlash = 1.0;
+            }
+          }
+
+          // Score check (crossing downward inside the rim!)
+          if (!ball.scored && ball.vy < 0 && prevY > hg.rimY && ball.y <= hg.rimY) {
+            const horiz = Math.hypot(ball.x - hg.hx, ball.z - hg.rimZ);
+            if (horiz < hg.rimR - 0.03) {
+              ball.scored = true;
+              state.streak += 1;
+              const isSwish = !ball.hitRim && !ball.hitBoard;
+              const isBank = ball.hitBoard && !ball.hitRim;
+              const mult = state.streak >= 3 ? 2 : 1;
+              const pts = (isSwish ? 3 : 2) * mult;
+              state.score += pts;
+              if (state.score > bestScore) {
+                bestScore = state.score;
+                try { localStorage.setItem(BEST_KEY, String(bestScore)); } catch {}
+              }
+              state.netShake = 1.0;
+              state.netDirX = ball.vx * 0.25;
+              playSwish();
+              playScoreChime(state.streak);
+              spawnBurst(hg.hx, hg.rimY - 0.15, hg.rimZ, isSwish ? '#facc15' : '#fb923c', state.streak >= 3 ? 24 : 16);
+
+              if (state.streak >= 3) {
+                showCallout(`🔥 ON FIRE! +${pts}`, 'bg-amber-500 text-white');
+              } else if (isSwish) {
+                showCallout(`SWISH! +${pts}`, 'bg-emerald-500 text-white');
+              } else if (isBank) {
+                showCallout(`BANK! +${pts}`, 'bg-sky-500 text-white');
+              } else {
+                showCallout(`NICE! +${pts}`, 'bg-orange-500 text-white');
+              }
+              updateHUD();
+            }
+          }
+        }
+
+        // Fire / Motion Trail
+        state.trail.push({ x: ball.x, y: ball.y, z: ball.z });
+        if (state.trail.length > 14) state.trail.shift();
+
+        // Reset shot timer
+        ball.resetTimer += dt;
+        const offBounds = ball.z > hg.hz + 4.8 || ball.z < 0.2 || Math.abs(ball.x) > 5.8 || ball.y < -0.5;
+        if (offBounds || ball.resetTimer > (ball.scored ? 1.35 : 2.35)) {
+          if (!ball.scored && !state.roundEnded) {
+            state.streak = 0;
+            updateHUD();
+          }
+          resetBall();
+        }
+      }
+
+      // Draw Cozy 3D Room Surfaces (when Camera AR is OFF)
+      function drawSurfaceScene() {
+        const s = SURFACES[state.surface];
+        const horizonY = H * 0.44;
+
+        // Sky / Room Wall gradient
+        const wallGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+        if (state.surface === 'floor') {
+          wallGrad.addColorStop(0, state.isLight ? '#dbeafe' : '#172033');
+          wallGrad.addColorStop(1, state.isLight ? '#f8fafc' : '#25324a');
+        } else if (state.surface === 'bed') {
+          wallGrad.addColorStop(0, state.isLight ? '#ede9fe' : '#1d1b33');
+          wallGrad.addColorStop(1, state.isLight ? '#faf5ff' : '#2b2847');
+        } else {
+          wallGrad.addColorStop(0, state.isLight ? '#fef3c7' : '#241f1a');
+          wallGrad.addColorStop(1, state.isLight ? '#fffbeb' : '#332b24');
+        }
+        ctx.fillStyle = wallGrad;
+        ctx.fillRect(0, 0, W, horizonY + 2);
+
+        // Ground Surface Plane
+        const gGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+        if (state.surface === 'floor') {
+          gGrad.addColorStop(0, state.isLight ? '#d4a373' : '#6b4a2f');
+          gGrad.addColorStop(1, state.isLight ? '#a67449' : '#3e2919');
+        } else if (state.surface === 'bed') {
+          gGrad.addColorStop(0, state.isLight ? '#e2e8f0' : '#3b425c');
+          gGrad.addColorStop(1, state.isLight ? '#cbd5e1' : '#24293d');
+        } else {
+          gGrad.addColorStop(0, state.isLight ? '#8d5b3c' : '#4a2f1f');
+          gGrad.addColorStop(1, state.isLight ? '#5c3a25' : '#2b1b12');
+        }
+        ctx.fillStyle = gGrad;
+        ctx.fillRect(0, horizonY, W, H - horizonY);
+
+        // Perspective surface lines (hardwood planks / tufted quilt / walnut grain)
+        ctx.save();
+        if (state.surface === 'floor') {
+          ctx.strokeStyle = state.isLight ? 'rgba(92,58,33,0.22)' : 'rgba(20,10,4,0.35)';
+          ctx.lineWidth = 1;
+          for (let x = -8; x <= 8; x += 0.9) {
+            const p0 = proj(x, 0, 1.0);
+            const p1 = proj(x, 0, 13.0);
+            ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
+          }
+          for (let z = 1.6; z <= 11; z += 1.45) {
+            const pL = proj(-10, 0, z), pR = proj(10, 0, z);
+            ctx.beginPath(); ctx.moveTo(pL[0], pL[1]); ctx.lineTo(pR[0], pR[1]); ctx.stroke();
+          }
+          // Subtle free-throw court arc on floor
+          ctx.strokeStyle = state.isLight ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.18)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (let i = 0; i <= 24; i++) {
+            const a = Math.PI + (i / 24) * Math.PI;
+            const p = proj(Math.cos(a) * 2.2, 0, 5.8 + Math.sin(a) * 1.4);
+            if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+          }
+          ctx.stroke();
+        } else if (state.surface === 'bed') {
+          // Quilted comforter stitch diamond/grid
+          ctx.strokeStyle = state.isLight ? 'rgba(100,116,139,0.22)' : 'rgba(203,213,225,0.16)';
+          ctx.lineWidth = 1.1;
+          for (let x = -7; x <= 7; x += 1.15) {
+            const p0 = proj(x, 0, 1.0), p1 = proj(x, 0, 11.5);
+            ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
+          }
+          for (let z = 1.4; z <= 11; z += 1.1) {
+            const pL = proj(-9, 0, z), pR = proj(9, 0, z);
+            ctx.beginPath(); ctx.moveTo(pL[0], pL[1]); ctx.lineTo(pR[0], pR[1]); ctx.stroke();
+          }
+          // Cozy pillows along back headboard edge
+          const drawPillow = (px) => {
+            const pl = proj(px - 1.35, 0.35, 8.2);
+            const pr = proj(px + 1.35, 0.35, 8.2);
+            const pb = proj(px, 0.0, 7.6);
+            ctx.fillStyle = state.isLight ? '#f8fafc' : '#cbd5e1';
+            ctx.beginPath();
+            ctx.roundRect(pl[0], pl[1] - (pb[1] - pl[1]) * 0.9, pr[0] - pl[0], (pb[1] - pl[1]) * 1.45, 18);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(100,116,139,0.25)';
+            ctx.stroke();
+          };
+          drawPillow(-1.6);
+          drawPillow(1.6);
+        } else {
+          // Table grain + distant cute coffee mug accent
+          ctx.strokeStyle = state.isLight ? 'rgba(62,36,18,0.18)' : 'rgba(255,215,170,0.08)';
+          ctx.lineWidth = 1;
+          for (let z = 1.4; z <= 10; z += 0.72) {
+            const pL = proj(-8, 0, z), pR = proj(8, 0, z);
+            ctx.beginPath(); ctx.moveTo(pL[0], pL[1]); ctx.lineTo(pR[0], pR[1]); ctx.stroke();
+          }
+          // Stylized mug at far right edge of desk
+          const mp = proj(2.35, 0.0, 5.2);
+          const mh = mp[2] * 0.56, mw = mp[2] * 0.42;
+          ctx.fillStyle = state.isLight ? '#f1f5f9' : '#cbd5e1';
+          ctx.beginPath();
+          ctx.roundRect(mp[0] - mw * 0.5, mp[1] - mh, mw, mh, 5);
+          ctx.fill();
+          ctx.strokeStyle = state.isLight ? '#cbd5e1' : '#94a3b8';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(mp[0] + mw * 0.52, mp[1] - mh * 0.52, mw * 0.24, -Math.PI * 0.5, Math.PI * 0.5);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Horizon soft shadow line
+        const hl = ctx.createLinearGradient(0, horizonY - 8, 0, horizonY + 18);
+        hl.addColorStop(0, 'rgba(0,0,0,0)');
+        hl.addColorStop(0.45, state.isLight ? 'rgba(15,23,42,0.08)' : 'rgba(0,0,0,0.28)');
+        hl.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = hl;
+        ctx.fillRect(0, horizonY - 8, W, 26);
+
+        // Cushion ripples (for Bed mode soft landings)
+        for (const rp of state.ripples) {
+          const p = proj(rp.x, 0.01, rp.z);
+          ctx.strokeStyle = state.isLight ? `rgba(100,116,139,${rp.alpha})` : `rgba(226,232,240,${rp.alpha})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(p[0], p[1], rp.r * p[2], rp.r * p[2] * 0.34, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      // Draw AR Placement Reticle (in Camera AR before placed)
+      function drawReticle() {
+        const hg = hoopGeom();
+        const c = proj(0, 0, hg.hz);
+        const pulse = 0.92 + 0.1 * Math.sin(state.time * 4);
+        ctx.save();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.ellipse(c[0], c[1], c[2] * 1.15 * pulse, c[2] * 0.36 * pulse, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.ellipse(c[0], c[1], c[2] * 1.48, c[2] * 0.48, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(56,189,248,0.18)';
+        ctx.beginPath();
+        ctx.ellipse(c[0], c[1], c[2] * 0.45, c[2] * 0.14, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Draw Hoop Stand, Backboard, Net & Rim
+      function drawHoop(frontRimOnly = false) {
+        const hg = hoopGeom();
+        const baseBack = proj(hg.hx, 0, hg.hz + 0.65 * hg.sc);
+        const baseFront = proj(hg.hx, 0, hg.hz - 0.15 * hg.sc);
+        const poleBot = proj(hg.hx, 0.22 * hg.sc, hg.hz + 0.16 * hg.sc);
+        const poleTop = proj(hg.hx, hg.boardY, hg.hz + 0.12 * hg.sc);
+
+        if (!frontRimOnly) {
+          // Ground contact shadow beneath hoop stand
+          const sh = proj(hg.hx, 0.01, hg.hz + 0.2 * hg.sc);
+          ctx.fillStyle = 'rgba(15,23,42,0.28)';
+          ctx.beginPath();
+          ctx.ellipse(sh[0], sh[1], sh[2] * 1.05 * hg.sc, sh[2] * 0.32 * hg.sc, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Weighted base slab
+          const bw = 0.85 * hg.sc;
+          const bPts = [
+            proj(hg.hx - bw, 0, hg.hz - 0.1 * hg.sc),
+            proj(hg.hx + bw, 0, hg.hz - 0.1 * hg.sc),
+            proj(hg.hx + bw * 0.9, 0, hg.hz + 0.85 * hg.sc),
+            proj(hg.hx - bw * 0.9, 0, hg.hz + 0.85 * hg.sc),
+          ];
+          ctx.fillStyle = '#1e293b';
+          ctx.beginPath();
+          ctx.moveTo(bPts[0][0], bPts[0][1]);
+          for (let i = 1; i < 4; i++) ctx.lineTo(bPts[i][0], bPts[i][1]);
+          ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.5; ctx.stroke();
+
+          // Pole
+          ctx.strokeStyle = '#334155';
+          ctx.lineWidth = Math.max(4, poleTop[2] * 0.15 * hg.sc);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(poleBot[0], poleBot[1]);
+          ctx.lineTo(poleTop[0], poleTop[1]);
+          ctx.stroke();
+
+          // Tempered Glass Backboard
+          const bl = proj(hg.hx - hg.boardW * 0.5, hg.boardY + hg.boardH * 0.5, hg.boardZ);
+          const br = proj(hg.hx + hg.boardW * 0.5, hg.boardY - hg.boardH * 0.5, hg.boardZ);
+          const bx = bl[0], by = bl[1], bw2 = br[0] - bl[0], bh2 = br[1] - bl[1];
+          ctx.fillStyle = state.boardFlash > 0.05
+            ? `rgba(255,255,255,${(0.32 + state.boardFlash * 0.35).toFixed(2)})`
+            : 'rgba(255,255,255,0.28)';
+          ctx.beginPath();
+          ctx.roundRect(bx, by, bw2, bh2, 6);
+          ctx.fill();
+          ctx.strokeStyle = '#f8fafc';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          // Shooter's inner square
+          const sqL = proj(hg.hx - 0.36 * hg.sc, hg.rimY + 0.56 * hg.sc, hg.boardZ);
+          const sqR = proj(hg.hx + 0.36 * hg.sc, hg.rimY + 0.06 * hg.sc, hg.boardZ);
+          ctx.strokeStyle = '#f97316';
+          ctx.lineWidth = 2.4;
+          ctx.strokeRect(sqL[0], sqL[1], sqR[0] - sqL[0], sqR[1] - sqL[1]);
+
+          // Back half of Rim
+          const rimSegs = 20;
+          ctx.strokeStyle = state.rimFlash > 0.05 ? '#fde047' : '#ea580c';
+          ctx.lineWidth = Math.max(3, proj(hg.hx, hg.rimY, hg.rimZ)[2] * hg.rimTube * 1.65);
+          ctx.beginPath();
+          for (let i = 0; i <= rimSegs / 2; i++) {
+            const a = (i / (rimSegs / 2)) * Math.PI; // back arc (sin >= 0)
+            const p = proj(hg.hx + Math.cos(a) * hg.rimR, hg.rimY, hg.rimZ + Math.sin(a) * hg.rimR);
+            if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+          }
+          ctx.stroke();
+
+          // Woven Nylon Net (animated sway!)
+          const sway = Math.sin(state.time * 16) * state.netShake * 0.22 + state.netDirX * state.netShake * 0.14;
+          const nodes = 10;
+          const botY = hg.rimY - 0.72 * hg.sc;
+          ctx.strokeStyle = 'rgba(248,250,252,0.88)';
+          ctx.lineWidth = 1.4;
+          for (let i = 0; i < nodes; i++) {
+            const a = (i / nodes) * Math.PI * 2;
+            const aNext = ((i + 1) / nodes) * Math.PI * 2;
+            const topP = proj(hg.hx + Math.cos(a) * hg.rimR, hg.rimY, hg.rimZ + Math.sin(a) * hg.rimR);
+            const botP = proj(hg.hx + Math.cos(a) * hg.rimR * 0.56 + sway, botY, hg.rimZ + Math.sin(a) * hg.rimR * 0.56);
+            const botNext = proj(hg.hx + Math.cos(aNext) * hg.rimR * 0.56 + sway, botY, hg.rimZ + Math.sin(aNext) * hg.rimR * 0.56);
+            const midP = proj(hg.hx + Math.cos(a + 0.31) * hg.rimR * 0.78 + sway * 0.5, (hg.rimY + botY) * 0.5, hg.rimZ + Math.sin(a + 0.31) * hg.rimR * 0.78);
+            ctx.beginPath(); ctx.moveTo(topP[0], topP[1]); ctx.lineTo(midP[0], midP[1]); ctx.lineTo(botP[0], botP[1]); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(topP[0], topP[1]); ctx.lineTo(botNext[0], botNext[1]); ctx.stroke();
+          }
+        } else {
+          // Front half of Rim (drawn OVER ball when ball is inside/behind front arc!)
+          const rimSegs = 20;
+          ctx.strokeStyle = state.rimFlash > 0.05 ? '#fde047' : '#f97316';
+          ctx.lineWidth = Math.max(3, proj(hg.hx, hg.rimY, hg.rimZ)[2] * hg.rimTube * 1.75);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (let i = 0; i <= rimSegs / 2; i++) {
+            const a = Math.PI + (i / (rimSegs / 2)) * Math.PI; // front arc (sin <= 0)
+            const p = proj(hg.hx + Math.cos(a) * hg.rimR, hg.rimY, hg.rimZ + Math.sin(a) * hg.rimR);
+            if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+          }
+          ctx.stroke();
+        }
+      }
+
+      // Draw Predicted Launch Arc while dragging
+      function drawTrajectoryPreview() {
+        if (!drag.active) return;
+        const dy = drag.startY - drag.currY;
+        if (dy < 16) return;
+        const s = SURFACES[state.surface];
+        const v = computeLaunchVel();
+        ctx.save();
+        for (let i = 1; i <= 10; i++) {
+          const t = i * 0.068;
+          const px = ball.x + v.vx * t;
+          const py = ball.y + v.vy * t - 0.5 * s.gravity * t * t;
+          const pz = ball.z + v.vz * t;
+          const sp = proj(px, py, pz);
+          const alpha = 0.85 * (1 - i / 12);
+          ctx.fillStyle = `rgba(251,146,60,${alpha.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(sp[0], sp[1], Math.max(2.5, sp[2] * 0.045), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Draw Glossy Basketball + Fire Streak Trail + Floor Shadow
+      function drawBall() {
+        // Motion / Streak Fire Trail
+        for (let i = 0; i < state.trail.length; i++) {
+          const tp = state.trail[i];
+          const sp = proj(tp.x, tp.y, tp.z);
+          const ratio = (i + 1) / state.trail.length;
+          const rr = Math.max(2, ball.r * sp[2] * ratio * (state.streak >= 3 ? 0.92 : 0.45));
+          ctx.fillStyle = state.streak >= 3
+            ? `rgba(${i % 2 ? 250 : 249},${i % 2 ? 204 : 115},21,${(ratio * 0.45).toFixed(2)})`
+            : `rgba(251,146,60,${(ratio * 0.16).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(sp[0], sp[1], rr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Dynamic ground contact shadow
+        const sh = proj(ball.x, 0.01, ball.z);
+        const hRatio = Math.max(0.28, 1 - ball.y * 0.17);
+        ctx.fillStyle = `rgba(15,23,42,${(0.32 * hRatio).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.ellipse(sh[0], sh[1], ball.r * sh[2] * 1.05 * hRatio, ball.r * sh[2] * 0.34 * hRatio, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sphere
+        const p = proj(ball.x, ball.y, ball.z);
+        const rad = Math.max(6, ball.r * p[2]);
+        ctx.save();
+        ctx.translate(p[0], p[1]);
+
+        const grad = ctx.createRadialGradient(-rad * 0.32, -rad * 0.34, rad * 0.1, 0, 0, rad);
+        grad.addColorStop(0, '#fdba74');
+        grad.addColorStop(0.38, '#f97316');
+        grad.addColorStop(0.86, '#c2410c');
+        grad.addColorStop(1, '#7c2d12');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, rad, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rotating basketball seam curves
+        ctx.clip();
+        ctx.rotate(ball.rotZ);
+        ctx.strokeStyle = 'rgba(30,15,5,0.68)';
+        ctx.lineWidth = Math.max(1.2, rad * 0.07);
+        ctx.beginPath();
+        ctx.moveTo(-rad, 0); ctx.lineTo(rad, 0);
+        ctx.stroke();
+        const off = Math.sin(ball.rotX) * rad * 0.65;
+        ctx.beginPath();
+        ctx.ellipse(0, off * 0.4, rad, rad * 0.42, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, -rad); ctx.lineTo(0, rad);
+        ctx.stroke();
+        ctx.restore();
+
+        // Crisp subtle rim glow when hot
+        if (state.streak >= 3) {
+          ctx.strokeStyle = 'rgba(253,224,71,0.75)';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(p[0], p[1], rad + 1.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      function drawParticles() {
+        for (const p of state.particles) {
+          const sp = proj(p.x, p.y, p.z);
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(sp[0], sp[1], p.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      function loop(now) {
+        const dt = Math.min(0.04, (now - state.lastFrame) / 1000);
+        state.lastFrame = now;
+        state.time += dt;
+
+        ctx.clearRect(0, 0, W, H);
+        if (!state.cameraOn) {
+          drawSurfaceScene();
+        }
+
+        if (state.cameraOn && !state.arPlaced) {
+          drawReticle();
+        } else {
+          stepPhysics(dt);
+          const hg = hoopGeom();
+          drawHoop(false);
+          drawTrajectoryPreview();
+          const ballInFront = ball.z < hg.rimZ;
+          if (ballInFront) {
+            drawHoop(true);
+            drawBall();
+          } else {
+            drawBall();
+            drawHoop(true);
+          }
+          drawParticles();
+        }
+
+        requestAnimationFrame(loop);
+      }
+
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
