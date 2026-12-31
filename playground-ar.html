@@ -1,0 +1,1688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Anti-Gravity 3D Playground AR</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: radial-gradient(circle at 50% 35%, #1e293b 0%, #0b1120 100%);
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden; user-select: none; -webkit-user-select: none;
+    }
+    .app { display: flex; flex-direction: column; width: 100%; height: 100dvh; height: 100vh; }
+    #stage-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+    #cam-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; }
+    #scene { position: relative; display: block; width: 100%; height: 100%; touch-action: none; z-index: 1; }
+    .hidden { display: none !important; }
+    #hint-pill, #status-pill {
+      pointer-events: none; position: absolute; top: max(10px, env(safe-area-inset-top));
+      padding: 5px 10px; border-radius: 999px; font-size: 12px;
+      border: 1px solid rgba(255,255,255,0.16); background: rgba(15,23,42,0.75);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 10;
+    }
+    #hint-pill { left: 10px; color: #cbd5e1; }
+    #status-pill { right: 10px; color: #fff; font-weight: 600; }
+    #btn-cam-hero {
+      position: absolute; top: max(48px, calc(env(safe-area-inset-top) + 40px)); left: 50%;
+      transform: translateX(-50%);
+      padding: 8px 16px; border-radius: 999px;
+      border: 1.5px solid rgba(125,211,252,0.85);
+      background: rgba(2,132,199,0.92); color: #fff;
+      font-size: 13px; font-weight: 700; white-space: nowrap;
+      box-shadow: 0 6px 20px rgba(2,132,199,0.45);
+      cursor: pointer; z-index: 15;
+    }
+    #color-panel, #export-panel {
+      position: absolute; bottom: 10px; padding: 12px; border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.18); background: rgba(15,23,42,0.94);
+      backdrop-filter: blur(12px); z-index: 25; font-size: 12px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+    }
+    #color-panel { left: 10px; right: 10px; max-width: 340px; }
+    #export-panel { right: 10px; width: 220px; display: flex; flex-direction: column; gap: 6px; }
+    #export-panel button {
+      width: 100%; text-align: left; padding: 7px 10px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.18); background: #1e293b; color: #fff;
+      font-size: 12px; display: flex; justify-content: space-between; cursor: pointer;
+    }
+    .pick-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 8px; text-align: center; color: #94a3b8; }
+    .pick-grid label { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    input[type="color"] { width: 32px; height: 24px; border: none; padding: 0; background: none; cursor: pointer; }
+    .preset-btn {
+      padding: 3px 7px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.2);
+      background: #1e293b; color: #e2e8f0; font-size: 11px; cursor: pointer;
+    }
+    #cam-notice {
+      position: absolute; left: 14px; right: 14px; top: 96px;
+      padding: 12px 14px; border-radius: 14px;
+      border: 1px solid rgba(245,158,11,0.5); background: rgba(15,23,42,0.95);
+      font-size: 13px; text-align: center; z-index: 30;
+    }
+    #btn-notice-ok {
+      margin-top: 8px; padding: 6px 14px; border: none; border-radius: 8px;
+      background: #0ea5e9; color: #fff; font-weight: 700; cursor: pointer;
+    }
+    .controls {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 8px 10px max(10px, env(safe-area-inset-bottom));
+      background: #0f172a; border-top: 1px solid rgba(255,255,255,0.12);
+      overflow-x: auto; white-space: nowrap; scrollbar-width: none;
+    }
+    .controls::-webkit-scrollbar { display: none; }
+    .ctrl-group { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .mode-btn {
+      padding: 7px 10px; border-radius: 9px;
+      border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(30,41,59,0.8); color: #cbd5e1;
+      font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .mode-btn.active { background: #f97316; border-color: #f97316; color: #fff; }
+    .mode-btn.cam-highlight { background: #0284c7; border-color: #38bdf8; color: #fff; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div id="stage-wrap">
+      <video id="cam-video" playsinline webkit-playsinline muted autoplay class="hidden"></video>
+      <canvas id="scene"></canvas>
+
+      <div id="hint-pill">Drag to orbit · Double-tap boost</div>
+      <div id="status-pill">Zero-G Anti-Gravity</div>
+
+      <button id="btn-cam-hero" type="button">📷 Tap for Camera AR</button>
+
+      <div id="color-panel" class="hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <strong>Customize Colors</strong>
+          <div id="preset-row" style="display:flex;gap:4px;"></div>
+        </div>
+        <div class="pick-grid">
+          <label><input id="pick-timber" type="color" value="#c68a4d" /><span>Wood</span></label>
+          <label><input id="pick-roof" type="color" value="#a66b3c" /><span>Roof</span></label>
+          <label><input id="pick-slide" type="color" value="#f4be1f" /><span>Slide</span></label>
+          <label><input id="pick-accent" type="color" value="#1f8a96" /><span>Panels</span></label>
+          <label><input id="pick-turf" type="color" value="#6d9174" /><span>Turf</span></label>
+        </div>
+      </div>
+
+      <div id="export-panel" class="hidden">
+        <strong>Download 3D Model</strong>
+        <button id="dl-glb" type="button"><span>GLB (AR / Blender)</span><span>.glb</span></button>
+        <button id="dl-obj" type="button"><span>OBJ (CAD / 3D)</span><span>.obj</span></button>
+      </div>
+
+      <div id="cam-notice" class="hidden">
+        <div id="cam-notice-msg"></div>
+        <button id="btn-notice-ok" type="button">Got it</button>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="ctrl-group">
+        <button id="btn-cam" type="button" class="mode-btn cam-highlight">Camera AR</button>
+        <button id="btn-solid" type="button" class="mode-btn">3D</button>
+        <button id="btn-antig" type="button" class="mode-btn">Anti-G</button>
+        <button id="btn-holo" type="button" class="mode-btn">Holo</button>
+        <button id="btn-explode" type="button" class="mode-btn">Explode</button>
+        <button id="btn-kids" type="button" class="mode-btn">Kids</button>
+        <button id="btn-colors" type="button" class="mode-btn">Colors</button>
+        <button id="btn-labels" type="button" class="mode-btn">Labels</button>
+      </div>
+      <div class="ctrl-group">
+        <button id="btn-export" type="button" class="mode-btn">Download</button>
+        <button id="btn-spin" type="button" class="mode-btn">Pause</button>
+        <button id="btn-reset" type="button" class="mode-btn">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById('scene');
+      const ctx = canvas.getContext('2d');
+      const stageWrap = document.getElementById('stage-wrap');
+      const hintPill = document.getElementById('hint-pill');
+      const statusPill = document.getElementById('status-pill');
+
+      const btnSolid = document.getElementById('btn-solid');
+      const btnAntiG = document.getElementById('btn-antig');
+      const btnHolo = document.getElementById('btn-holo');
+      const btnExplode = document.getElementById('btn-explode');
+      const btnKids = document.getElementById('btn-kids');
+      const btnColors = document.getElementById('btn-colors');
+      const btnLabels = document.getElementById('btn-labels');
+      const btnExport = document.getElementById('btn-export');
+      const btnSpin = document.getElementById('btn-spin');
+      const btnReset = document.getElementById('btn-reset');
+
+      const colorPanel = document.getElementById('color-panel');
+      const exportPanel = document.getElementById('export-panel');
+      const presetRow = document.getElementById('preset-row');
+      const pickTimber = document.getElementById('pick-timber');
+      const pickRoof = document.getElementById('pick-roof');
+      const pickSlide = document.getElementById('pick-slide');
+      const pickAccent = document.getElementById('pick-accent');
+      const pickTurf = document.getElementById('pick-turf');
+
+      // Live Editable Theme Colors
+      const theme = {
+        timber: '#c68a4d',
+        roof: '#a66b3c',
+        slide: '#f4be1f',
+        accent: '#1f8a96',
+        turf: '#6d9174',
+      };
+
+      const presets = [
+        { name: 'Cedar',  timber: '#c68a4d', roof: '#a66b3c', slide: '#f4be1f', accent: '#1f8a96', turf: '#6d9174' },
+        { name: 'Pastel', timber: '#dfc3a4', roof: '#e69ea8', slide: '#5ab6e8', accent: '#58b8a8', turf: '#86b595' },
+        { name: 'Berry',  timber: '#9e7558', roof: '#7c4d6d', slide: '#f26d7d', accent: '#2a9d8f', turf: '#689670' },
+        { name: 'Sunset', timber: '#d49450', roof: '#b85c38', slide: '#f97316', accent: '#2b6cb0', turf: '#7b9c72' },
+      ];
+
+      // Color math helpers
+      function parseHex(hex) {
+        const h = hex.startsWith('#') ? hex.slice(1) : hex;
+        return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+      }
+      function toHex(r, g, b) {
+        const cl = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+        return `#${cl(r)}${cl(g)}${cl(b)}`;
+      }
+      function shiftHex(hex, mult) {
+        const [r, g, b] = parseHex(hex);
+        return toHex(r * mult, g * mult, b * mult);
+      }
+
+      // Dynamic Color Resolver — changing pickers updates the whole 3D model instantly!
+      function resolveColor(key) {
+        if (!key) return '#cccccc';
+        if (key.startsWith('#')) return key;
+        switch (key) {
+          case 'cedar': return theme.timber;
+          case 'cedarDark': return shiftHex(theme.timber, 0.78);
+          case 'cedarLight': return shiftHex(theme.timber, 1.12);
+          case 'amber': return shiftHex(theme.timber, 1.05);
+          case 'roof': return theme.roof;
+          case 'roofStripe': return shiftHex(theme.roof, 0.78);
+          case 'slide': return theme.slide;
+          case 'slideDark': return shiftHex(theme.slide, 0.84);
+          case 'accent': return theme.accent;
+          case 'accentDark': return shiftHex(theme.accent, 0.78);
+          case 'turf': return theme.turf;
+          case 'turfEdge': return shiftHex(theme.turf, 0.82);
+          case 'rubberBlue': return shiftHex(theme.accent, 1.02);
+          case 'rubberSand': return '#c98e59';
+          case 'earthSide': return '#6d5846';
+          case 'earthBot': return '#4d3d31';
+          case 'curb': return shiftHex(theme.timber, 0.92);
+          case 'steel': return '#cbd5df';
+          case 'steelEdge': return '#8b99a8';
+          case 'rope': return '#d2bea0';
+          case 'netLine': return '#8d7b63';
+          case 'meshLine': return '#d8dee4';
+          case 'redHold': return '#e04f47';
+          case 'blueHold': return '#3b82d6';
+          case 'greenHold': return '#4fb065';
+          case 'foliage1': return '#4d8244';
+          case 'foliage2': return '#629c53';
+          case 'foliage3': return '#3b6a35';
+          case 'trunk': return '#75533a';
+          default: return key;
+        }
+      }
+
+      // Render preset buttons
+      presets.forEach((p) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = p.name;
+        b.className = 'preset-btn';
+        b.addEventListener('click', () => {
+          Object.assign(theme, { timber: p.timber, roof: p.roof, slide: p.slide, accent: p.accent, turf: p.turf });
+          pickTimber.value = p.timber;
+          pickRoof.value = p.roof;
+          pickSlide.value = p.slide;
+          pickAccent.value = p.accent;
+          pickTurf.value = p.turf;
+          flashStatus(`${p.name} theme`);
+        });
+        presetRow.appendChild(b);
+      });
+
+      const bindPicker = (el, key) => {
+        el.addEventListener('input', () => { theme[key] = el.value; });
+      };
+      bindPicker(pickTimber, 'timber');
+      bindPicker(pickRoof, 'roof');
+      bindPicker(pickSlide, 'slide');
+      bindPicker(pickAccent, 'accent');
+      bindPicker(pickTurf, 'turf');
+
+      let toastTimer = null;
+      function flashStatus(msg) {
+        statusPill.textContent = msg;
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          statusPill.textContent = state.holo ? 'Hologram AR' : (state.antiG ? 'Zero-G Anti-Gravity' : '2 Stories + Swings');
+        }, 1800);
+      }
+
+      // App State
+      const state = {
+        yaw: -0.42,
+        pitch: 0.24,
+        targetYaw: -0.42,
+        targetPitch: 0.24,
+        zoom: 0.96,
+        targetZoom: 0.96,
+        autoSpin: true,
+        antiG: true,
+        antiGT: 1,
+        pulseOff: 0,
+        pulseVel: 0,
+        holo: false,
+        exploded: false,
+        explodeT: 0,
+        kids: true,
+        labels: false,
+        colorsOpen: false,
+        exportOpen: false,
+        dragging: false,
+        lastX: 0,
+        lastY: 0,
+        pinchDist: null,
+        hintHidden: false,
+        time: 0,
+        lastFrame: performance.now(),
+        isLight: document.documentElement.classList.contains('light'),
+      };
+
+      function readTheme() { state.isLight = false; return;
+        const clsLight = document.documentElement.classList.contains('light');
+        const bg = getComputedStyle(document.documentElement).getPropertyValue('--background').trim();
+        let light = clsLight;
+        if (!light && bg.startsWith('#') && bg.length >= 7) {
+          const [r, g, b] = parseHex(bg);
+          if ((r * 299 + g * 587 + b * 114) / 1000 > 140) light = true;
+        }
+        state.isLight = light;
+      }
+      readTheme();
+      window.addEventListener('themechange', readTheme);
+
+      function defaultStatusLabel() {
+        return state.holo ? 'Hologram AR' : (state.antiG ? 'Zero-G Anti-Gravity' : '2 Stories + Swings');
+      }
+
+      function syncButtons() {
+        const on = 'active';
+        const off = '';
+        btnSolid.className = `mode-btn ${!state.holo ? on : off}`;
+        btnAntiG.className = `mode-btn ${state.antiG ? on : off}`;
+        btnHolo.className = `mode-btn ${state.holo ? on : off}`;
+        btnExplode.className = `mode-btn ${state.exploded ? on : off}`;
+        btnKids.className = `mode-btn ${state.kids ? on : off}`;
+        btnColors.className = `mode-btn ${state.colorsOpen ? on : off}`;
+        btnLabels.className = `mode-btn ${state.labels ? on : off}`;
+        btnExport.className = `mode-btn ${state.exportOpen ? on : off}`;
+        btnSpin.textContent = state.autoSpin ? 'Pause' : 'Spin';
+        colorPanel.classList.toggle('hidden', !state.colorsOpen);
+        exportPanel.classList.toggle('hidden', !state.exportOpen);
+      }
+
+      btnSolid.addEventListener('click', () => { state.holo = false; syncButtons(); statusPill.textContent = defaultStatusLabel(); });
+      btnAntiG.addEventListener('click', () => {
+        state.antiG = !state.antiG;
+        if (state.antiG) state.pulseVel = 3.2;
+        syncButtons();
+        flashStatus(state.antiG ? 'Zero-G Anti-Gravity ON' : 'Gravity Restored');
+      });
+      btnHolo.addEventListener('click', () => { state.holo = true; syncButtons(); statusPill.textContent = defaultStatusLabel(); });
+      btnExplode.addEventListener('click', () => { state.exploded = !state.exploded; syncButtons(); });
+      btnKids.addEventListener('click', () => { state.kids = !state.kids; syncButtons(); });
+      btnColors.addEventListener('click', () => {
+        state.colorsOpen = !state.colorsOpen;
+        if (state.colorsOpen) state.exportOpen = false;
+        syncButtons();
+      });
+      btnExport.addEventListener('click', () => {
+        state.exportOpen = !state.exportOpen;
+        if (state.exportOpen) state.colorsOpen = false;
+        syncButtons();
+      });
+      btnLabels.addEventListener('click', () => { state.labels = !state.labels; syncButtons(); });
+      btnSpin.addEventListener('click', () => { state.autoSpin = !state.autoSpin; syncButtons(); });
+      btnReset.addEventListener('click', () => {
+        state.targetYaw = -0.42;
+        state.targetPitch = 0.24;
+        state.targetZoom = 0.96;
+        state.exploded = false;
+        state.antiG = true;
+        state.pulseVel = 2.6;
+        state.autoSpin = true;
+        state.colorsOpen = false;
+        state.exportOpen = false;
+        syncButtons();
+        statusPill.textContent = defaultStatusLabel();
+      });
+      syncButtons();
+      statusPill.textContent = defaultStatusLabel();
+      canvas.addEventListener('dblclick', () => {
+        if (!state.antiG) state.antiG = true;
+        state.pulseVel = 4.6;
+        syncButtons();
+        flashStatus('Anti-G Boost!');
+      });
+
+      // Static Geometry Store (Groups: 0 = Ground/Island/Swings frame, 1 = Deck 1 & slides/ramp/net, 2 = Story 2 towers/bridge/spiral)
+      const primitives = [];
+
+      function addFace(pts, colorKey, group = 0, opts = {}) {
+        primitives.push({
+          type: 'face',
+          pts,
+          colorKey,
+          group,
+          stroke: opts.stroke || null,
+          strokeWidth: opts.strokeWidth || 0.7,
+          spec: opts.spec || 0,
+          alpha: opts.alpha !== undefined ? opts.alpha : 1,
+          bias: opts.bias || 0,
+          exportable: opts.exportable !== false,
+        });
+      }
+
+      function addLine(p1, p2, colorKey, group = 0, width = 1.2, opts = {}) {
+        primitives.push({
+          type: 'line',
+          pts: [p1, p2],
+          colorKey,
+          group,
+          width,
+          alpha: opts.alpha !== undefined ? opts.alpha : 1,
+          dashed: opts.dashed || false,
+          bias: opts.bias || 0,
+        });
+      }
+
+      function addDot(p, radius, colorKey, group = 0, opts = {}) {
+        primitives.push({
+          type: 'dot',
+          pts: [p],
+          radius,
+          colorKey,
+          group,
+          alpha: opts.alpha !== undefined ? opts.alpha : 1,
+          bias: opts.bias || 0,
+        });
+      }
+
+      function addBox(x0, y0, z0, x1, y1, z1, colors, group = 0, opts = {}) {
+        const cTop = typeof colors === 'string' ? colors : (colors.top || colors.side);
+        const cBot = typeof colors === 'string' ? colors : (colors.bot || colors.side);
+        const cSide = typeof colors === 'string' ? colors : colors.side;
+        const cFront = typeof colors === 'string' ? colors : (colors.front || cSide);
+        const s = opts.stroke || null;
+        addFace([[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]], cFront, group, { stroke: s, spec: opts.spec, alpha: opts.alpha, bias: opts.bias });
+        addFace([[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0]], cFront, group, { stroke: s, spec: opts.spec, alpha: opts.alpha, bias: opts.bias });
+        addFace([[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0]], cSide, group, { stroke: s, spec: opts.spec, alpha: opts.alpha, bias: opts.bias });
+        addFace([[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1]], cSide, group, { stroke: s, spec: opts.spec, alpha: opts.alpha, bias: opts.bias });
+        addFace([[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0]], cTop, group, { stroke: s, spec: opts.spec, alpha: opts.alpha, bias: opts.bias });
+        if (!opts.skipBottom) {
+          addFace([[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]], cBot, group, { stroke: s, spec: opts.spec, alpha: opts.alpha, bias: opts.bias });
+        }
+      }
+
+      function addBeamTo(target, p1, p2, r, colorKey, group = 0, segs = 4) {
+        const dx = p2[0] - p1[0], dy = p2[1] - p1[1], dz = p2[2] - p1[2];
+        const len = Math.hypot(dx, dy, dz) || 1;
+        const ux = dx / len, uy = dy / len, uz = dz / len;
+        let ax = 0, ay = 1, az = 0;
+        if (Math.abs(uy) > 0.9) { ax = 1; ay = 0; az = 0; }
+        let vx = uy * az - uz * ay, vy = uz * ax - ux * az, vz = ux * ay - uy * ax;
+        const vl = Math.hypot(vx, vy, vz) || 1;
+        vx /= vl; vy /= vl; vz /= vl;
+        const wx = uy * vz - uz * vy, wy = uz * vx - ux * vz, wz = ux * vy - uy * vx;
+        const ring1 = [], ring2 = [];
+        for (let i = 0; i < segs; i++) {
+          const ang = (i / segs) * Math.PI * 2 + Math.PI / segs;
+          const ca = Math.cos(ang) * r, sa = Math.sin(ang) * r;
+          ring1.push([p1[0] + vx * ca + wx * sa, p1[1] + vy * ca + wy * sa, p1[2] + vz * ca + wz * sa]);
+          ring2.push([p2[0] + vx * ca + wx * sa, p2[1] + vy * ca + wy * sa, p2[2] + vz * ca + wz * sa]);
+        }
+        for (let i = 0; i < segs; i++) {
+          const ni = (i + 1) % segs;
+          target.push({ type: 'face', pts: [ring1[i], ring1[ni], ring2[ni], ring2[i]], colorKey, group, stroke: null, strokeWidth: 0.7, spec: 0, alpha: 1, bias: 0, exportable: true });
+        }
+      }
+
+      function addBeam(p1, p2, r, colorKey, group = 0, segs = 4) {
+        addBeamTo(primitives, p1, p2, r, colorKey, group, segs);
+      }
+
+      // Build Floating Island Base (Expanded smoothly on left for A-frame swing bay!)
+      function buildIsland() {
+        const xMin = -10.2, xMax = 8.45, zMin = -5.0, zMax = 5.05, ch = 1.65;
+        const rimTop = [
+          [xMin + ch, 0, zMin], [xMax - ch, 0, zMin],
+          [xMax, 0, zMin + ch], [xMax, 0, zMax - ch],
+          [xMax - ch, 0, zMax], [xMin + ch, 0, zMax],
+          [xMin, 0, zMax - ch], [xMin, 0, zMin + ch],
+        ];
+        const rimMid = rimTop.map(p => [p[0], -0.28, p[2]]);
+        const cx = (xMin + xMax) * 0.5;
+        const rimBot = rimTop.map(p => [cx + (p[0] - cx) * 0.91, -0.84, p[2] * 0.89]);
+
+        addFace(rimTop, 'turf', 0, { stroke: 'turfEdge', strokeWidth: 0.9 });
+        for (let i = 0; i < rimTop.length; i++) {
+          const ni = (i + 1) % rimTop.length;
+          addFace([rimTop[i], rimTop[ni], rimMid[ni], rimMid[i]], 'curb', 0, { stroke: 'rgba(60,42,26,0.2)' });
+          addFace([rimMid[i], rimMid[ni], rimBot[ni], rimBot[i]], 'earthSide', 0, { stroke: 'rgba(40,28,18,0.25)' });
+        }
+        addFace(rimBot.slice().reverse(), 'earthBot', 0);
+
+        const patch = (px, pz, rxp, rzp, segs, col) => {
+          const pts = [];
+          for (let i = 0; i < segs; i++) {
+            const a = (i / segs) * Math.PI * 2;
+            pts.push([px + Math.cos(a) * rxp, 0.025, pz + Math.sin(a) * rzp]);
+          }
+          addFace(pts, col, 0, { bias: -0.05 });
+        };
+        patch(-7.0, 0.0, 2.25, 2.05, 12, 'rubberSand');    // Swing landing pad
+        patch(-1.55, 3.65, 2.1, 1.05, 12, 'rubberSand');   // Double slide landing
+        patch(3.3, 2.75, 2.35, 1.35, 12, 'rubberBlue');    // Climbing ramp & mounds
+        patch(5.55, 1.95, 1.75, 1.55, 12, 'rubberSand');   // Spiral slide landing
+        patch(-0.8, -2.55, 1.9, 1.25, 10, 'rubberBlue');   // Rear cargo net pad
+
+        // Play mounds (front right)
+        const addMound = (mx, mz, r, h, col) => {
+          const rings = 3, segs = 10;
+          for (let ri = 0; ri < rings; ri++) {
+            const t0 = ri / rings, t1 = (ri + 1) / rings;
+            const r0 = r * Math.cos(t0 * Math.PI * 0.5), r1 = r * Math.cos(t1 * Math.PI * 0.5);
+            const y0 = 0.02 + h * Math.sin(t0 * Math.PI * 0.5);
+            const y1 = 0.02 + h * Math.sin(t1 * Math.PI * 0.5);
+            for (let i = 0; i < segs; i++) {
+              const a0 = (i / segs) * Math.PI * 2;
+              const a1 = ((i + 1) / segs) * Math.PI * 2;
+              addFace([
+                [mx + Math.cos(a0)*r0, y0, mz + Math.sin(a0)*r0],
+                [mx + Math.cos(a1)*r0, y0, mz + Math.sin(a1)*r0],
+                [mx + Math.cos(a1)*r1, y1, mz + Math.sin(a1)*r1],
+                [mx + Math.cos(a0)*r1, y1, mz + Math.sin(a0)*r1],
+              ], col, 0);
+            }
+          }
+          const holds = ['redHold', 'slide', 'blueHold'];
+          for (let k = 0; k < 3; k++) {
+            const a = k * 2.1 + 0.5;
+            addDot([mx + Math.cos(a) * r * 0.52, 0.05 + h * 0.55, mz + Math.sin(a) * r * 0.52], 0.08, holds[k], 0);
+          }
+        };
+        addMound(1.85, 3.35, 0.72, 0.42, 'turf');
+        addMound(4.05, 3.55, 0.62, 0.34, 'rubberSand');
+
+        // Park bench (back left)
+        addBox(-5.6, 0.02, -3.75, -3.85, 0.42, -3.25, 'cedar', 0);
+        addBox(-5.6, 0.42, -3.75, -3.85, 0.85, -3.63, 'cedarDark', 0);
+        addBox(-5.45, 0.02, -3.65, -5.32, 0.42, -3.32, '#4a5562', 0);
+        addBox(-4.13, 0.02, -3.65, -4.00, 0.42, -3.32, '#4a5562', 0);
+
+        // Framing diorama trees on rear corners
+        const addTree = (tx, tz, scale) => {
+          addBox(tx - 0.14*scale, 0.02, tz - 0.14*scale, tx + 0.14*scale, 1.35*scale, tz + 0.14*scale, 'trunk', 0);
+          const puff = (px, py, pz, r, col) => {
+            const segs = 8, rings = 3;
+            for (let ri = 0; ri < rings; ri++) {
+              const p0 = -0.5 + ri / rings, p1 = -0.5 + (ri + 1) / rings;
+              const y0 = py + Math.sin(p0 * Math.PI) * r * 0.85;
+              const y1 = py + Math.sin(p1 * Math.PI) * r * 0.85;
+              const r0 = Math.cos(p0 * Math.PI) * r;
+              const r1 = Math.cos(p1 * Math.PI) * r;
+              for (let i = 0; i < segs; i++) {
+                const a0 = (i / segs) * Math.PI * 2;
+                const a1 = ((i + 1) / segs) * Math.PI * 2;
+                addFace([
+                  [px + Math.cos(a0)*r0, y0, pz + Math.sin(a0)*r0],
+                  [px + Math.cos(a1)*r0, y0, pz + Math.sin(a1)*r0],
+                  [px + Math.cos(a1)*r1, y1, pz + Math.sin(a1)*r1],
+                  [px + Math.cos(a0)*r1, y1, pz + Math.sin(a0)*r1],
+                ], col, 0);
+              }
+            }
+          };
+          puff(tx, 2.0*scale, tz, 0.95*scale, 'foliage1');
+          puff(tx + 0.55*scale, 1.65*scale, tz + 0.25*scale, 0.65*scale, 'foliage2');
+          puff(tx - 0.45*scale, 1.75*scale, tz - 0.3*scale, 0.68*scale, 'foliage3');
+        };
+        addTree(-8.6, -2.95, 0.92);
+        addTree(5.85, -3.15, 0.82);
+      }
+
+      // Ground Level Arches + Sensory Wall + Crawl Tunnel + A-Frame Swing Bay!
+      function buildGroundLevel() {
+        const yTop = 2.2;
+        const postsX = [-4.7, -2.4, -0.8, 0.8, 2.4, 4.7];
+        const zs = [-1.15, 1.15];
+
+        for (const px of postsX) {
+          for (const pz of zs) {
+            addBox(px - 0.13, 0, pz - 0.13, px + 0.13, yTop, pz + 0.13, 'cedarDark', 0);
+          }
+        }
+
+        const bays = [[-4.7, -2.4], [-2.4, -0.8], [-0.8, 0.8], [0.8, 2.4], [2.4, 4.7]];
+        for (const pz of zs) {
+          for (const [x0, x1] of bays) {
+            const xm = (x0 + x1) * 0.5;
+            const hw = (x1 - x0) * 0.5 - 0.12;
+            const archTop = 1.88;
+            const segs = 6;
+            const zA = pz > 0 ? pz - 0.08 : pz + 0.08;
+            const zB = pz > 0 ? pz + 0.08 : pz - 0.08;
+            for (let i = 0; i < segs; i++) {
+              const t0 = i / segs, t1 = (i + 1) / segs;
+              const a0 = Math.PI * t0, a1 = Math.PI * t1;
+              const px0 = xm - Math.cos(a0) * hw;
+              const py0 = 0.95 + Math.sin(a0) * (archTop - 0.95);
+              const px1 = xm - Math.cos(a1) * hw;
+              const py1 = 0.95 + Math.sin(a1) * (archTop - 0.95);
+              addFace([[px0, py0, zA], [px1, py1, zA], [px1, yTop - 0.06, zA], [px0, yTop - 0.06, zA]], 'amber', 0);
+              addFace([[px0, py0, zB], [px1, py1, zB], [px1, yTop - 0.06, zB], [px0, yTop - 0.06, zB]], 'amber', 0);
+            }
+          }
+        }
+
+        // Accent lower wainscot panels
+        addBox(-4.72, 0.02, -1.16, -4.52, 0.95, -0.35, 'accent', 0);
+        addBox(-4.72, 0.02, 0.35, -4.52, 0.95, 1.16, 'accent', 0);
+        addBox(-4.7, 0.02, -1.18, -3.95, 0.85, -1.0, 'accent', 0);
+        addBox(3.95, 0.02, -1.18, 4.7, 0.85, -1.0, 'accent', 0);
+
+        // Interactive sensory activity wall
+        addBox(-0.62, 0.25, 0.28, 0.62, 1.48, 0.44, 'accent', 0);
+        const beadCols = ['redHold', 'slide', 'greenHold', 'blueHold'];
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 4; c++) {
+            addDot([-0.42 + c * 0.28, 0.55 + r * 0.32, 0.48], 0.09, beadCols[(r + c) % 4], 0);
+          }
+        }
+
+        // Cylindrical wood-slat crawl tunnel (right bay)
+        const tx0 = 1.0, tx1 = 2.25, tcz = -0.1, tcy = 0.62, tr = 0.56, tsegs = 10;
+        for (let i = 0; i < tsegs; i++) {
+          const a0 = (i / tsegs) * Math.PI * 2;
+          const a1 = ((i + 1) / tsegs) * Math.PI * 2;
+          addFace([
+            [tx0, tcy + Math.sin(a0)*tr, tcz + Math.cos(a0)*tr],
+            [tx1, tcy + Math.sin(a0)*tr, tcz + Math.cos(a0)*tr],
+            [tx1, tcy + Math.sin(a1)*tr, tcz + Math.cos(a1)*tr],
+            [tx0, tcy + Math.sin(a1)*tr, tcz + Math.cos(a1)*tr],
+          ], i % 2 === 0 ? 'cedar' : 'cedarDark', 0);
+        }
+
+        // Internal stair ramp tucked behind left-center arch
+        for (let s = 0; s < 6; s++) {
+          const sx = -2.0 + s * 0.32;
+          const sy = 0.28 + s * 0.32;
+          addBox(sx, sy - 0.14, -1.02, sx + 0.34, sy, -0.35, 'cedarLight', 0);
+        }
+
+        // Attached Cedar A-Frame Swing Bay on Left Side (x: -4.75 to -9.15)
+        const swY = 3.05;
+        // Main top horizontal swing beam anchored to left tower structure
+        addBox(-9.25, swY - 0.13, -0.14, -4.65, swY + 0.13, 0.14, { top: 'cedarLight', side: 'cedar', bot: 'cedarDark' }, 0);
+        // Steel mounting bracket plates
+        addBox(-4.88, swY - 0.20, -0.17, -4.62, swY + 0.20, 0.17, 'accentDark', 0);
+        addBox(-9.22, swY - 0.22, -0.17, -8.92, swY + 0.22, 0.17, 'accentDark', 0);
+        // Diagonal A-frame cedar support legs on far left end
+        addBeam([-9.08, swY, -0.05], [-9.08, 0.02, -1.58], 0.105, 'cedarDark', 0, 4);
+        addBeam([-9.08, swY, 0.05], [-9.08, 0.02, 1.58], 0.105, 'cedarDark', 0, 4);
+        // Crossbrace connecting the A-frame legs
+        addBeam([-9.08, 1.45, -0.86], [-9.08, 1.45, 0.86], 0.065, 'cedar', 0, 4);
+        // Vertical anchor post joining beam to Deck 1 left side
+        addBeam([-4.78, 2.2, 0], [-4.78, swY, 0], 0.11, 'cedarDark', 0, 4);
+        // Top chain hanger eye-brackets for the 2 swings
+        for (const sx of [-7.85, -6.25]) {
+          addDot([sx - 0.28, swY - 0.14, 0], 0.06, 'steelEdge', 0);
+          addDot([sx + 0.28, swY - 0.14, 0], 0.06, 'steelEdge', 0);
+        }
+      }
+
+      function addRailing(p1, p2, y0, y1, group, picketStep = 0.32) {
+        const dx = p2[0] - p1[0], dz = p2[1] - p1[1];
+        const len = Math.hypot(dx, dz) || 1;
+        addBeam([p1[0], y1, p1[1]], [p2[0], y1, p2[1]], 0.055, 'cedar', group);
+        addBeam([p1[0], y0 + 0.12, p1[1]], [p2[0], y0 + 0.12, p2[1]], 0.045, 'cedarDark', group);
+        const count = Math.max(2, Math.floor(len / picketStep));
+        for (let i = 0; i <= count; i++) {
+          const t = i / count;
+          const x = p1[0] + dx * t;
+          const z = p1[1] + dz * t;
+          addLine([x, y0 + 0.12, z], [x, y1, z], 'cedarLight', group, 2.0);
+        }
+      }
+
+      // Deck 1 + Double Wave Slide + Rock Ramp + Rear Cargo Net
+      function buildDeck1() {
+        const yD = 2.2;
+        const yR = 3.12;
+        addBox(-4.85, yD - 0.12, -1.25, 4.85, yD + 0.04, 1.25, { top: 'cedarLight', side: 'cedar', bot: 'cedarDark' }, 1, { stroke: 'rgba(80,48,20,0.22)' });
+        for (let x = -4.2; x <= 4.2; x += 0.6) {
+          addLine([x, yD + 0.05, -1.22], [x, yD + 0.05, 1.22], 'rgba(110,68,30,0.3)', 1, 1);
+        }
+
+        // Front railings (open for double slide & rock ramp)
+        addRailing([-4.75, 1.18], [-2.35, 1.18], yD, yR, 1);
+        addRailing([-0.75, 1.18], [2.45, 1.18], yD, yR, 1);
+        addRailing([3.95, 1.18], [4.75, 1.18], yD, yR, 1);
+        // Back railings (open at center-left for rear cargo net climb [-1.5..-0.1])
+        addRailing([-4.75, -1.18], [-1.55, -1.18], yD, yR, 1);
+        addRailing([-0.05, -1.18], [4.75, -1.18], yD, yR, 1);
+        // End railings
+        addRailing([4.75, -1.18], [4.75, 1.18], yD, yR, 1);
+        addRailing([-4.75, -1.18], [-4.75, 1.18], yD, yR, 1);
+
+        // Cargo Net Climb (placed cleanly on rear deck so it never collides with swings!)
+        addBeam([-1.55, yD + 0.05, -1.18], [-0.05, yD + 0.05, -1.18], 0.055, 'cedarDark', 1);
+        addBeam([-1.65, 0.14, -3.25], [0.05, 0.14, -3.25], 0.055, 'steelEdge', 1);
+        addBeam([-1.65, 0, -3.25], [-1.65, 0.24, -3.25], 0.06, 'steelEdge', 1);
+        addBeam([0.05, 0, -3.25], [0.05, 0.24, -3.25], 0.06, 'steelEdge', 1);
+        const rows = 6, cols = 5;
+        for (let c = 0; c <= cols; c++) {
+          const t = c / cols;
+          addLine([-1.5 + t * 1.4, yD, -1.18], [-1.55 + t * 1.5, 0.14, -3.25], 'rope', 1, 1.9);
+        }
+        for (let r = 1; r < rows; r++) {
+          const u = r / rows;
+          const z = -1.18 + (-3.25 + 1.18) * u;
+          const y = yD + (0.14 - yD) * u - Math.sin(u * Math.PI) * 0.1;
+          addLine([-1.5 - u * 0.05, y, z], [-0.1 + u * 0.05, y, z], 'rope', 1, 1.7);
+        }
+
+        // Double Stainless-Steel Wave Slide
+        const sSegs = 12;
+        const slideX0 = -2.35, slideX1 = -0.75, slideXm = -1.55;
+        for (let i = 0; i < sSegs; i++) {
+          const u0 = i / sSegs, u1 = (i + 1) / sSegs;
+          const y0 = slideWaveY(u0), y1 = slideWaveY(u1);
+          const z0 = slideWaveZ(u0), z1 = slideWaveZ(u1);
+          addFace([[slideX0, y0, z0], [slideXm, y0, z0], [slideXm, y1, z1], [slideX0, y1, z1]], 'steel', 1, { spec: 0.72, stroke: 'rgba(130,145,160,0.35)' });
+          addFace([[slideXm, y0, z0], [slideX1, y0, z0], [slideX1, y1, z1], [slideXm, y1, z1]], 'steel', 1, { spec: 0.72, stroke: 'rgba(130,145,160,0.35)' });
+          const rw = 0.24;
+          addFace([[slideX0, y0, z0], [slideX0, y1, z1], [slideX0, y1 + rw, z1], [slideX0, y0 + rw, z0]], 'steelEdge', 1, { spec: 0.55 });
+          addFace([[slideX1, y0, z0], [slideX1, y1, z1], [slideX1, y1 + rw, z1], [slideX1, y0 + rw, z0]], 'steelEdge', 1, { spec: 0.55 });
+          addFace([[slideXm, y0, z0], [slideXm, y1, z1], [slideXm, y1 + 0.16, z1], [slideXm, y0 + 0.16, z0]], 'steelEdge', 1, { spec: 0.55 });
+        }
+        addBeam([slideX0, yD, 1.15], [slideX0, yD + 0.92, 1.15], 0.04, 'steelEdge', 1);
+        addBeam([slideX1, yD, 1.15], [slideX1, yD + 0.92, 1.15], 0.04, 'steelEdge', 1);
+
+        // Curved Rock-Climbing Ramp (front right)
+        const rx0 = 2.52, rx1 = 3.88, rSegs = 8;
+        const holdColors = ['redHold', 'slide', 'blueHold', 'greenHold'];
+        for (let i = 0; i < rSegs; i++) {
+          const u0 = i / rSegs, u1 = (i + 1) / rSegs;
+          const y0 = rampY(u0), y1 = rampY(u1);
+          const z0 = rampZ(u0), z1 = rampZ(u1);
+          addFace([[rx0, y0, z0], [rx1, y0, z0], [rx1, y1, z1], [rx0, y1, z1]], i % 2 ? 'cedarLight' : 'cedar', 1, { stroke: 'rgba(90,56,22,0.28)' });
+          addFace([[rx0, y0 - 0.16, z0], [rx0, y1 - 0.16, z1], [rx0, y1 + 0.08, z1], [rx0, y0 + 0.08, z0]], 'cedarDark', 1);
+          addFace([[rx1, y0 - 0.16, z0], [rx1, y1 - 0.16, z1], [rx1, y1 + 0.08, z1], [rx1, y0 + 0.08, z0]], 'cedarDark', 1);
+          if (i < rSegs - 1) {
+            const um = (u0 + u1) * 0.5;
+            const hy = rampY(um) + 0.05;
+            const hz = rampZ(um) + 0.04;
+            addDot([rx0 + 0.25 + ((i * 0.43) % 0.85), hy, hz], 0.085, holdColors[i % 4], 1);
+            addDot([rx1 - 0.22 - ((i * 0.37) % 0.72), hy, hz], 0.075, holdColors[(i + 2) % 4], 1);
+          }
+        }
+      }
+
+      // Parametric slide & ramp paths (shared by geometry AND animated kids!)
+      const slideWaveY = (u) => 2.15 * Math.pow(Math.cos(u * Math.PI * 0.5), 1.32) + 0.08 + 0.085 * Math.sin(u * Math.PI * 2.15);
+      const slideWaveZ = (u) => 1.15 + u * 3.15;
+      const rampY = (u) => 2.2 * Math.cos(u * Math.PI * 0.5);
+      const rampZ = (u) => 1.15 + Math.sin(u * Math.PI * 0.5) * 2.15;
+      const bridgeSag = (u) => -Math.sin(u * Math.PI) * 0.42;
+
+      // Second-Story Towers, Rope Skybridge & Spiral Tube Slide
+      function buildStory2() {
+        const yBot = 2.24, yFloor = 4.6, yRail = 5.42, yEave = 6.55, yRidge = 7.62;
+        const towers = [
+          { x0: -4.75, x1: -2.35, z0: -1.18, z1: 1.18, isLeft: true },
+          { x0: 2.35, x1: 4.75, z0: -1.18, z1: 1.18, isLeft: false },
+        ];
+
+        for (const t of towers) {
+          const xm = (t.x0 + t.x1) * 0.5;
+          for (const [px, pz] of [[t.x0, t.z0], [t.x1, t.z0], [t.x0, t.z1], [t.x1, t.z1]]) {
+            addBox(px - 0.11, yBot, pz - 0.11, px + 0.11, yEave, pz + 0.11, 'cedarDark', 2);
+          }
+          addBeam([t.x0 + 0.08, yFloor - 0.85, t.z1 - 0.05], [t.x0 + 0.72, yFloor - 0.05, t.z1 - 0.05], 0.05, 'cedar', 2);
+          addBeam([t.x1 - 0.08, yFloor - 0.85, t.z1 - 0.05], [t.x1 - 0.72, yFloor - 0.05, t.z1 - 0.05], 0.05, 'cedar', 2);
+          addBeam([t.x0 + 0.08, yFloor - 0.85, t.z0 + 0.05], [t.x0 + 0.72, yFloor - 0.05, t.z0 + 0.05], 0.05, 'cedar', 2);
+          addBeam([t.x1 - 0.08, yFloor - 0.85, t.z0 + 0.05], [t.x1 - 0.72, yFloor - 0.05, t.z0 + 0.05], 0.05, 'cedar', 2);
+          addBox(t.x0 - 0.12, yFloor - 0.12, t.z0 - 0.12, t.x1 + 0.12, yFloor + 0.04, t.z1 + 0.12, { top: 'cedarLight', side: 'cedar', bot: 'cedarDark' }, 2);
+
+          addRailing([t.x0, t.z1], [t.x1, t.z1], yFloor, yRail, 2, 0.28);
+          addRailing([t.x0, t.z0], [t.x1, t.z0], yFloor, yRail, 2, 0.28);
+
+          const drawMesh = (p1, p2) => {
+            for (let i = 1; i < 4; i++) {
+              const u = i / 4;
+              addLine([p1[0] + (p2[0] - p1[0]) * u, yRail, p1[1] + (p2[1] - p1[1]) * u],
+                      [p1[0] + (p2[0] - p1[0]) * u, yEave - 0.08, p1[1] + (p2[1] - p1[1]) * u], 'meshLine', 2, 0.85, { alpha: 0.5 });
+            }
+            addLine([p1[0], (yRail + yEave) * 0.5, p1[1]], [p2[0], (yRail + yEave) * 0.5, p2[1]], 'meshLine', 2, 0.85, { alpha: 0.5 });
+          };
+
+          if (t.isLeft) {
+            addRailing([t.x0, t.z0], [t.x0, t.z1], yFloor, yRail, 2, 0.28);
+            drawMesh([t.x0, t.z1], [t.x1, t.z1]);
+            drawMesh([t.x0, t.z0], [t.x1, t.z0]);
+            drawMesh([t.x0, t.z0], [t.x0, t.z1]);
+            // Lookout telescope
+            addBeam([xm - 0.3, yRail + 0.12, t.z1 - 0.15], [xm - 0.45, yRail + 0.25, t.z1 + 0.52], 0.065, 'slide', 2);
+          } else {
+            addRailing([t.x1, t.z0], [t.x1, 0.25], yFloor, yRail, 2, 0.28);
+            drawMesh([t.x0, t.z1], [t.x1, t.z1]);
+            drawMesh([t.x0, t.z0], [t.x1, t.z0]);
+          }
+
+          const ox0 = t.x0 - 0.36, ox1 = t.x1 + 0.36, oz0 = t.z0 - 0.38, oz1 = t.z1 + 0.38;
+          addFace([[ox0, yEave, oz1], [ox1, yEave, oz1], [ox1, yRidge, 0], [ox0, yRidge, 0]], 'roof', 2, { stroke: 'roofStripe', strokeWidth: 0.9 });
+          addFace([[ox1, yEave, oz0], [ox0, yEave, oz0], [ox0, yRidge, 0], [ox1, yRidge, 0]], 'roof', 2, { stroke: 'roofStripe', strokeWidth: 0.9 });
+          for (let s = 1; s <= 3; s++) {
+            const u = s / 4;
+            const sy = yEave + (yRidge - yEave) * u;
+            addLine([ox0, sy, oz1 * (1 - u)], [ox1, sy, oz1 * (1 - u)], 'roofStripe', 2, 1.0, { alpha: 0.55 });
+            addLine([ox0, sy, oz0 * (1 - u)], [ox1, sy, oz0 * (1 - u)], 'roofStripe', 2, 1.0, { alpha: 0.55 });
+          }
+          addFace([[t.x0, yEave, t.z0], [t.x0, yEave, t.z1], [t.x0, yRidge - 0.04, 0]], 'cedar', 2, { stroke: 'cedarDark' });
+          addFace([[t.x1, yEave, t.z1], [t.x1, yEave, t.z0], [t.x1, yRidge - 0.04, 0]], 'cedar', 2, { stroke: 'cedarDark' });
+          addLine([ox0, yRidge, 0], [ox1, yRidge, 0], 'roofStripe', 2, 2.5);
+        }
+
+        // Rope Skybridge
+        const bx0 = -2.35, bx1 = 2.35, bSegs = 12;
+        for (let i = 0; i < bSegs; i++) {
+          const u0 = i / bSegs, u1 = (i + 1) / bSegs;
+          const x0 = bx0 + (bx1 - bx0) * u0, x1 = bx0 + (bx1 - bx0) * u1;
+          const y0 = yFloor + bridgeSag(u0), y1 = yFloor + bridgeSag(u1);
+          addFace([[x0 + 0.04, y0, -0.78], [x1 - 0.04, y1, -0.78], [x1 - 0.04, y1, 0.78], [x0 + 0.04, y0, 0.78]], i % 2 ? 'cedarLight' : 'cedar', 2, { stroke: 'rgba(85,50,22,0.3)' });
+          addLine([x0, y0 + 1.15, -0.82], [x1, y1 + 1.15, -0.82], 'rope', 2, 1.5);
+          addLine([x0, y0 + 1.15, 0.82], [x1, y1 + 1.15, 0.82], 'rope', 2, 1.5);
+          addLine([x0, y0 + 0.58, -0.82], [x1, y1 + 0.58, -0.82], 'netLine', 2, 1.0, { alpha: 0.7 });
+          addLine([x0, y0 + 0.58, 0.82], [x1, y1 + 0.58, 0.82], 'netLine', 2, 1.0, { alpha: 0.7 });
+          addLine([x0, y0 + 1.48, 0], [x1, y1 + 1.48, 0], 'rope', 2, 1.3);
+          addLine([x0, y0, -0.82], [x0, y0 + 1.15, -0.82], 'netLine', 2, 1.0, { alpha: 0.65 });
+          addLine([x0, y0, 0.82], [x0, y0 + 1.15, 0.82], 'netLine', 2, 1.0, { alpha: 0.65 });
+        }
+        for (let h = 1; h <= 4; h++) {
+          const u = h / 5;
+          const hx = bx0 + (bx1 - bx0) * u;
+          const hy = yFloor + bridgeSag(u);
+          addLine([hx, hy, -0.82], [hx, hy + 1.15, -0.82], 'cedarDark', 2, 2.8);
+          addLine([hx, hy, 0.82], [hx, hy + 1.15, 0.82], 'cedarDark', 2, 2.8);
+          addLine([hx, hy + 1.15, -0.82], [hx, hy + 1.48, 0], 'cedarDark', 2, 2.4);
+          addLine([hx, hy + 1.15, 0.82], [hx, hy + 1.48, 0], 'cedarDark', 2, 2.4);
+        }
+
+        // Spiral Tube Slide
+        const helixCenterX = 6.12, helixCenterZ = 0.78, helixR = 1.08, tubeR = 0.44;
+        const pathPts = [[4.72, 4.92, 0.78], [5.04, 4.86, 0.78]];
+        const hSteps = 26;
+        for (let i = 1; i <= hSteps; i++) {
+          const s = i / hSteps;
+          const ang = -Math.PI - s * (Math.PI * 1.98);
+          pathPts.push([
+            helixCenterX + Math.cos(ang) * helixR,
+            4.82 - s * 4.18,
+            helixCenterZ + Math.sin(ang) * helixR,
+          ]);
+        }
+        const last = pathPts[pathPts.length - 1];
+        pathPts.push([last[0] + 0.08, 0.46, last[2] + 0.58]);
+        pathPts.push([last[0] + 0.14, 0.34, last[2] + 1.12]);
+
+        const ringSegs = 10;
+        const rings = [];
+        for (let i = 0; i < pathPts.length; i++) {
+          const pPrev = pathPts[Math.max(0, i - 1)];
+          const pNext = pathPts[Math.min(pathPts.length - 1, i + 1)];
+          let tx = pNext[0] - pPrev[0], ty = pNext[1] - pPrev[1], tz = pNext[2] - pPrev[2];
+          const tl = Math.hypot(tx, ty, tz) || 1;
+          tx /= tl; ty /= tl; tz /= tl;
+          let ux = 0, uy = 1, uz = 0;
+          if (Math.abs(ty) > 0.92) { ux = 1; uy = 0; uz = 0; }
+          let nx = ty * uz - tz * uy, ny = tz * ux - tx * uz, nz = tx * uy - ty * ux;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          nx /= nl; ny /= nl; nz /= nl;
+          const bx = ty * nz - tz * ny, by = tz * nx - tx * nz, bz = tx * ny - ty * nx;
+          const ring = [];
+          for (let j = 0; j < ringSegs; j++) {
+            const a = (j / ringSegs) * Math.PI * 2;
+            const ca = Math.cos(a) * tubeR, sa = Math.sin(a) * tubeR;
+            ring.push([pathPts[i][0] + nx * ca + bx * sa, pathPts[i][1] + ny * ca + by * sa, pathPts[i][2] + nz * ca + bz * sa]);
+          }
+          rings.push(ring);
+        }
+        for (let i = 0; i < rings.length - 1; i++) {
+          const isOpenExit = i >= rings.length - 3;
+          for (let j = 0; j < ringSegs; j++) {
+            const nj = (j + 1) % ringSegs;
+            if (isOpenExit && (j === 1 || j === 2 || j === 3 || j === 4)) continue;
+            addFace([rings[i][j], rings[i][nj], rings[i + 1][nj], rings[i + 1][j]], i % 4 === 0 ? 'slideDark' : 'slide', 2, {
+              spec: 0.45,
+              stroke: 'rgba(0,0,0,0.14)',
+            });
+          }
+        }
+
+        // Center steel support column inside spiral helix
+        addBeam([helixCenterX, 0.02, helixCenterZ], [helixCenterX, 3.85, helixCenterZ], 0.12, '#94a3b8', 0, 6);
+        addBeam([helixCenterX, 2.85, helixCenterZ], [helixCenterX, 2.85, helixCenterZ + helixR * 0.72], 0.06, '#64748b', 0, 4);
+        addBeam([helixCenterX, 1.45, helixCenterZ], [helixCenterX - helixR * 0.65, 1.45, helixCenterZ], 0.06, '#64748b', 0, 4);
+      }
+
+      buildIsland();
+      buildGroundLevel();
+      buildDeck1();
+      buildStory2();
+
+      // Dynamic Frame Primitives Builder (Animated Swings + Animated Kids Playing!)
+      function buildDynamicPrimitives(t) {
+        const dyn = [];
+        const swY = 3.05 - 0.14;
+        const ropeLen = 2.15;
+        const ag = state.antiGT;
+
+        // Helper: cute stylized kid character (torso + head + legs + arms!)
+        const addKid = (x, y, z, opts = {}) => {
+          const group = opts.group || 0;
+          const shirt = opts.shirt || '#3b82f6';
+          const pants = opts.pants || '#334155';
+          const skin = opts.skin || '#f1c29b';
+          const hair = opts.hair || '#4a3222';
+          const seated = opts.seated || false;
+          const wave = opts.wave || 0;
+          const swingAng = opts.swingAng || 0;
+          const phase = opts.phase || 0;
+
+          // Zero-G gentle upward hover off surfaces when Anti-G is active!
+          const agHover = seated && opts.onSwing
+            ? 0
+            : ag * (0.28 + 0.16 * Math.sin(t * 1.9 + phase * 1.7));
+          y += agHover;
+
+          // Body bob / lean helper around base hip
+          const torsoH = 0.44, headR = 0.165;
+          const dx = 0;
+          const dy = seated ? 0.08 : 0.36;
+          const legFwd = seated ? 0.34 : 0;
+          const dzLean = -Math.sin(swingAng) * 0.12;
+
+          // Legs
+          if (seated) {
+            const kick = Math.sin(t * (ag > 0.3 ? 1.5 : 2.4) + phase) * (0.14 + ag * 0.1);
+            addBeamTo(dyn, [x - 0.09, y + 0.08, z], [x - 0.09, y - 0.12 + kick * 0.3 + ag * 0.12, z + legFwd + kick], 0.065, pants, group, 4);
+            addBeamTo(dyn, [x + 0.09, y + 0.08, z], [x + 0.09, y - 0.12 - kick * 0.25 + ag * 0.12, z + legFwd - kick * 0.4], 0.065, pants, group, 4);
+          } else {
+            const walk = opts.walk ? Math.sin(t * 6 + phase) * 0.1 : ag * Math.sin(t * 2.2 + phase) * 0.14;
+            addBeamTo(dyn, [x - 0.09, y + 0.36, z], [x - 0.09, y + 0.02 + ag * 0.08, z + walk], 0.06, pants, group, 4);
+            addBeamTo(dyn, [x + 0.09, y + 0.36, z], [x + 0.09, y + 0.02 + ag * 0.08, z - walk], 0.06, pants, group, 4);
+          }
+
+          // Torso
+          addBeamTo(dyn, [x, y + dy, z], [x + dx, y + dy + torsoH, z + dzLean], 0.135, shirt, group, 4);
+          // Arms (joyfully float upward in Anti-G!)
+          if (seated && opts.onSwing) {
+            addBeamTo(dyn, [x - 0.16, y + dy + 0.34, z + dzLean], [x - 0.26, y + dy + 0.56, z + 0.12], 0.048, skin, group, 4);
+            addBeamTo(dyn, [x + 0.16, y + dy + 0.34, z + dzLean], [x + 0.26, y + dy + 0.56, z + 0.12], 0.048, skin, group, 4);
+          } else if (seated) {
+            const floatArm = ag * 0.38;
+            addBeamTo(dyn, [x - 0.16, y + dy + 0.34, z + dzLean], [x - 0.28, y + dy + 0.28 + floatArm, z + 0.12], 0.048, skin, group, 4);
+            addBeamTo(dyn, [x + 0.16, y + dy + 0.34, z + dzLean], [x + 0.28, y + dy + 0.28 + floatArm, z + 0.12], 0.048, skin, group, 4);
+          } else {
+            const floatArm = ag * (0.45 + Math.sin(t * 2.6 + phase) * 0.08);
+            addBeamTo(dyn, [x - 0.15, y + dy + 0.34, z], [x - 0.28, y + dy + 0.12 + floatArm, z + 0.1], 0.045, skin, group, 4);
+            const armY = wave ? (y + dy + 0.62 + Math.sin(t * 7 + phase) * 0.12) : (y + dy + 0.12 + floatArm);
+            const armX = wave ? (x + 0.30 + Math.cos(t * 7 + phase) * 0.06) : (x + 0.28);
+            addBeamTo(dyn, [x + 0.15, y + dy + 0.34, z], [armX, armY, z + 0.1], 0.045, skin, group, 4);
+          }
+
+          // Head & hair dot
+          dyn.push({ type: 'dot', pts: [[x, y + dy + torsoH + headR + 0.03, z + dzLean]], radius: headR, colorKey: skin, group, alpha: 1, bias: -0.02 });
+          dyn.push({ type: 'dot', pts: [[x, y + dy + torsoH + headR + 0.09, z + dzLean - 0.05]], radius: headR * 0.85, colorKey: hair, group, alpha: 1, bias: -0.01 });
+        };
+
+        // Two animated belt swings + optional swinging kids!
+        const swings = [
+          { x: -7.85, phase: 0.0, shirt: '#3b82d6', pants: '#334155', skin: '#f1c29b', hair: '#5b3a29' },
+          { x: -6.25, phase: 2.3, shirt: '#ec4899', pants: '#475569', skin: '#a6704c', hair: '#1e1b18' },
+        ];
+        for (const s of swings) {
+          const swingAmp = 0.56 + ag * 0.34;
+          const swingSpd = 2.1 - ag * 0.65;
+          const ang = Math.sin(t * swingSpd + s.phase) * swingAmp;
+          const sz = Math.sin(ang) * ropeLen;
+          const sy = swY - Math.cos(ang) * ropeLen + ag * 0.14;
+          const halfW = 0.28;
+          // Swing chains
+          dyn.push({ type: 'line', pts: [[s.x - halfW, swY, 0], [s.x - halfW, sy, sz]], colorKey: 'steel', group: 0, width: 1.5, alpha: 1, dashed: false, bias: 0 });
+          dyn.push({ type: 'line', pts: [[s.x + halfW, swY, 0], [s.x + halfW, sy, sz]], colorKey: 'steel', group: 0, width: 1.5, alpha: 1, dashed: false, bias: 0 });
+          // Belt swing seat
+          addBeamTo(dyn, [s.x - halfW - 0.04, sy, sz], [s.x + halfW + 0.04, sy, sz], 0.065, '#1f2937', 0, 4);
+
+          if (state.kids) {
+            addKid(s.x, sy, sz, { group: 0, shirt: s.shirt, pants: s.pants, skin: s.skin, hair: s.hair, seated: true, onSwing: true, swingAng: ang, phase: s.phase });
+          }
+        }
+
+        if (state.kids) {
+          // Kid exiting yellow spiral tube slide happily!
+          const spT = (t * 0.35) % 1;
+          const spOut = Math.sin(spT * Math.PI);
+          addKid(5.28, 0.35, 1.58 + spOut * 0.45, { group: 2, shirt: '#f97316', pants: '#334155', skin: '#f1c29b', hair: '#6b4226', seated: true, phase: 1.1 });
+
+          // Kid sliding down double stainless steel wave slide!
+          const du = (t * 0.42) % 1.0;
+          const dPos = Math.min(0.95, du * 1.12);
+          addKid(-1.95, slideWaveY(dPos) + 0.04, slideWaveZ(dPos), { group: 1, shirt: '#22c55e', pants: '#1e3a8a', skin: '#d89b72', hair: '#2a1c14', seated: true, phase: 0.4 });
+          // Second kid racing slightly behind on right chute!
+          const du2 = ((t * 0.42) + 0.5) % 1.0;
+          const dPos2 = Math.min(0.95, du2 * 1.12);
+          addKid(-1.15, slideWaveY(dPos2) + 0.04, slideWaveZ(dPos2), { group: 1, shirt: '#eab308', pants: '#334155', skin: '#f1c29b', hair: '#7c4d2b', seated: true, phase: 1.9 });
+
+          // Kid climbing curved rock ramp
+          const ru = 0.25 + 0.5 * (0.5 + 0.5 * Math.sin(t * 0.9));
+          addKid(3.2, rampY(ru) + 0.04, rampZ(ru) - 0.1, { group: 1, shirt: '#ef4444', pants: '#334155', skin: '#b57b56', hair: '#1e1b18', walk: true, phase: 0.7 });
+
+          // Two kids walking across the 2nd-story rope skybridge
+          const bu1 = 0.18 + 0.64 * (0.5 + 0.5 * Math.sin(t * 0.48));
+          const bx1 = -2.35 + 4.7 * bu1;
+          addKid(bx1, 4.62 + bridgeSag(bu1), 0.12, { group: 2, shirt: '#8b5cf6', pants: '#334155', skin: '#f1c29b', hair: '#4a3222', walk: true, phase: 0.2 });
+
+          const bu2 = 0.82 - 0.6 * (0.5 + 0.5 * Math.sin(t * 0.42 + 1.5));
+          const bx2 = -2.35 + 4.7 * bu2;
+          addKid(bx2, 4.62 + bridgeSag(bu2), -0.18, { group: 2, shirt: '#06b6d4', pants: '#475569', skin: '#9c6644', hair: '#1c1917', walk: true, phase: 1.5 });
+
+          // Kids waving from both 2nd-story lookout towers!
+          addKid(-3.55, 4.62, 0.72, { group: 2, shirt: '#f43f5e', pants: '#334155', skin: '#f1c29b', hair: '#6b4226', wave: true, phase: 0.3 });
+          addKid(3.55, 4.62, 0.72, { group: 2, shirt: '#10b981', pants: '#1e293b', skin: '#c98e6b', hair: '#2a1c14', wave: true, phase: 2.1 });
+
+          // Toddler playing at ground sensory bead wall
+          addKid(0.0, 0.04, 0.85, { group: 0, shirt: '#60a5fa', pants: '#475569', skin: '#e8b691', hair: '#7c4d2b', wave: true, phase: 3.1 });
+        }
+
+        // Playful floating zero-G spheres drifting upward around the playground
+        if (ag > 0.04) {
+          const orbCols = ['#38bdf8', '#a78bfa', '#f472b6', '#facc15', '#34d399'];
+          for (let i = 0; i < 10; i++) {
+            const ang = (i / 10) * Math.PI * 2 + t * (0.22 + (i % 3) * 0.06);
+            const rad = 6.2 + (i % 4) * 1.45;
+            const py = -1.2 + ((t * (0.55 + (i % 3) * 0.22) + i * 1.07) % 10.2);
+            dyn.push({
+              type: 'dot',
+              pts: [[-0.85 + Math.cos(ang) * rad, py, Math.sin(ang) * rad * 0.62]],
+              radius: 0.1 + (i % 3) * 0.045,
+              colorKey: orbCols[i % orbCols.length],
+              group: 0,
+              alpha: ag * 0.72,
+              bias: 0,
+            });
+          }
+        }
+
+        return dyn;
+      }
+
+      // Vertical Exploded guide lines
+      const guidePts = [
+        [-4.75, -1.18], [-2.35, -1.18], [-4.75, 1.18], [-2.35, 1.18],
+        [2.35, -1.18], [4.75, -1.18], [2.35, 1.18], [4.75, 1.18],
+      ];
+
+      // Ambient hologram motes
+      const motes = Array.from({ length: 24 }, (_, i) => ({
+        angle: (i / 24) * Math.PI * 2,
+        rad: 5.0 + (i % 5) * 1.3,
+        yBase: -0.2 + ((i * 1.37) % 7.5),
+        speed: 0.25 + (i % 4) * 0.11,
+        size: 1.5 + (i % 3) * 0.9,
+      }));
+
+      // Shade RGB helper
+      function shadeColor(hex, intensity, spec = 0) {
+        const [r, g, b] = parseHex(hex);
+        const sp = Math.round(spec * 255);
+        return `rgb(${Math.min(255, Math.max(0, Math.round(r * intensity + sp)))},${Math.min(255, Math.max(0, Math.round(g * intensity + sp)))},${Math.min(255, Math.max(0, Math.round(b * intensity + sp)))})`;
+      }
+
+      // Directional sunlight
+      const lightLen = Math.hypot(0.55, 0.72, 0.42);
+      const LX = 0.55 / lightLen, LY = 0.72 / lightLen, LZ = 0.42 / lightLen;
+
+      // Real Client-Side 3D Export (.GLB binary glTF 2.0 & .OBJ)
+      function srgbToLinear(c) {
+        const v = c / 255;
+        return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+      }
+
+      function gatherTrianglesForExport() {
+        const allPrims = primitives.concat(buildDynamicPrimitives(state.time));
+        const pos = [], nrm = [], col = [];
+        let minX = Infinity, minY = Infinity, minZ = Infinity;
+        let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+
+        const pushVert = (p, nx, ny, nz, lr, lg, lb) => {
+          pos.push(p[0], p[1], p[2]);
+          nrm.push(nx, ny, nz);
+          col.push(lr, lg, lb);
+          if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0];
+          if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1];
+          if (p[2] < minZ) minZ = p[2]; if (p[2] > maxZ) maxZ = p[2];
+        };
+
+        for (const pr of allPrims) {
+          if (pr.type !== 'face' || pr.pts.length < 3 || pr.exportable === false) continue;
+          const hex = resolveColor(pr.colorKey);
+          const [r, g, b] = parseHex(hex);
+          const lr = srgbToLinear(r), lg = srgbToLinear(g), lb = srgbToLinear(b);
+          const p0 = pr.pts[0];
+          for (let i = 1; i < pr.pts.length - 1; i++) {
+            const p1 = pr.pts[i], p2 = pr.pts[i + 1];
+            const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
+            const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
+            let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+            const nl = Math.hypot(nx, ny, nz) || 1;
+            nx /= nl; ny /= nl; nz /= nl;
+            pushVert(p0, nx, ny, nz, lr, lg, lb);
+            pushVert(p1, nx, ny, nz, lr, lg, lb);
+            pushVert(p2, nx, ny, nz, lr, lg, lb);
+          }
+        }
+        return { pos, nrm, col, min: [minX, minY, minZ], max: [maxX, maxY, maxZ], count: pos.length / 3 };
+      }
+
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      }
+
+      document.getElementById('dl-glb').addEventListener('click', () => {
+        const m = gatherTrianglesForExport();
+        const posArr = new Float32Array(m.pos);
+        const nrmArr = new Float32Array(m.nrm);
+        const colArr = new Float32Array(m.col);
+        const rawBinLen = posArr.byteLength + nrmArr.byteLength + colArr.byteLength;
+        const binLen = (rawBinLen + 3) & ~3;
+
+        const gltf = {
+          asset: { version: '2.0', generator: 'Antigravity 3D Playground Builder' },
+          scene: 0,
+          scenes: [{ nodes: [0] }],
+          nodes: [{ mesh: 0, name: 'TwoStoryPlayground' }],
+          materials: [{
+            name: 'VertexColored',
+            doubleSided: true,
+            pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0.08, roughnessFactor: 0.72 },
+          }],
+          meshes: [{
+            name: 'PlaygroundMesh',
+            primitives: [{
+              attributes: { POSITION: 0, NORMAL: 1, COLOR_0: 2 },
+              material: 0,
+              mode: 4,
+            }],
+          }],
+          buffers: [{ byteLength: binLen }],
+          bufferViews: [
+            { buffer: 0, byteOffset: 0, byteLength: posArr.byteLength, target: 34962 },
+            { buffer: 0, byteOffset: posArr.byteLength, byteLength: nrmArr.byteLength, target: 34962 },
+            { buffer: 0, byteOffset: posArr.byteLength + nrmArr.byteLength, byteLength: colArr.byteLength, target: 34962 },
+          ],
+          accessors: [
+            { bufferView: 0, componentType: 5126, count: m.count, type: 'VEC3', min: m.min, max: m.max },
+            { bufferView: 1, componentType: 5126, count: m.count, type: 'VEC3' },
+            { bufferView: 2, componentType: 5126, count: m.count, type: 'VEC3' },
+          ],
+        };
+
+        const jsonBytes = new TextEncoder().encode(JSON.stringify(gltf));
+        const jsonPadLen = (jsonBytes.byteLength + 3) & ~3;
+        const totalLen = 12 + 8 + jsonPadLen + 8 + binLen;
+        const out = new ArrayBuffer(totalLen);
+        const dv = new DataView(out);
+        const u8 = new Uint8Array(out);
+
+        // GLB Header
+        dv.setUint32(0, 0x46546C67, true); // 'glTF'
+        dv.setUint32(4, 2, true);          // version 2
+        dv.setUint32(8, totalLen, true);
+
+        // JSON Chunk
+        dv.setUint32(12, jsonPadLen, true);
+        dv.setUint32(16, 0x4E4F534A, true); // 'JSON'
+        u8.set(jsonBytes, 20);
+        for (let i = jsonBytes.byteLength; i < jsonPadLen; i++) u8[20 + i] = 0x20;
+
+        // BIN Chunk
+        const binOff = 20 + jsonPadLen;
+        dv.setUint32(binOff, binLen, true);
+        dv.setUint32(binOff + 4, 0x004E4942, true); // 'BIN\0'
+        const payloadStart = binOff + 8;
+        u8.set(new Uint8Array(posArr.buffer), payloadStart);
+        u8.set(new Uint8Array(nrmArr.buffer), payloadStart + posArr.byteLength);
+        u8.set(new Uint8Array(colArr.buffer), payloadStart + posArr.byteLength + nrmArr.byteLength);
+
+        triggerDownload(new Blob([out], { type: 'model/gltf-binary' }), 'two-story-playground.glb');
+        state.exportOpen = false;
+        syncButtons();
+        flashStatus('Downloaded .glb!');
+      });
+
+      document.getElementById('dl-obj').addEventListener('click', () => {
+        const m = gatherTrianglesForExport();
+        const lines = ['# Two-Story Kids Playground (exported with vertex colors)', 'o TwoStoryPlayground'];
+        for (let i = 0; i < m.count; i++) {
+          const idx = i * 3;
+          lines.push(`v ${m.pos[idx].toFixed(3)} ${m.pos[idx + 1].toFixed(3)} ${m.pos[idx + 2].toFixed(3)} ${m.col[idx].toFixed(3)} ${m.col[idx + 1].toFixed(3)} ${m.col[idx + 2].toFixed(3)}`);
+        }
+        for (let i = 0; i < m.count; i += 3) {
+          lines.push(`f ${i + 1} ${i + 2} ${i + 3}`);
+        }
+        triggerDownload(new Blob([lines.join('\n')], { type: 'text/plain' }), 'two-story-playground.obj');
+        state.exportOpen = false;
+        syncButtons();
+        flashStatus('Downloaded .obj!');
+      });
+
+      // Canvas resize with DPR
+      let W = 600, H = 378;
+      function resize() {
+        const rect = stageWrap.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        W = Math.max(200, rect.width);
+        H = Math.max(200, rect.height);
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      resize();
+      window.addEventListener('resize', resize);
+
+      // Orbit & Pinch Controls
+      function hideHint() {
+        if (!state.hintHidden) {
+          state.hintHidden = true;
+          hintPill.style.opacity = '0';
+          hintPill.style.transition = 'opacity 400ms ease';
+        }
+      }
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        state.dragging = true;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+        state.autoSpin = false;
+        state.colorsOpen = false;
+        state.exportOpen = false;
+        syncButtons();
+        hideHint();
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!state.dragging) return;
+        const dx = e.clientX - state.lastX;
+        const dy = e.clientY - state.lastY;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+        state.targetYaw += dx * 0.0085;
+        state.targetPitch = Math.max(-0.18, Math.min(1.18, state.targetPitch + dy * 0.0068));
+      });
+      const endDrag = () => { state.dragging = false; };
+      canvas.addEventListener('pointerup', endDrag);
+      canvas.addEventListener('pointercancel', endDrag);
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        hideHint();
+        state.targetZoom = Math.max(0.58, Math.min(1.9, state.targetZoom * (e.deltaY > 0 ? 0.92 : 1.09)));
+      }, { passive: false });
+
+      const activeTouches = new Map();
+      canvas.addEventListener('touchstart', (e) => {
+        for (const tc of e.changedTouches) activeTouches.set(tc.identifier, tc);
+        if (activeTouches.size === 2) {
+          const pts = Array.from(activeTouches.values());
+          state.pinchDist = Math.hypot(pts[0].clientX - pts[1].clientX, pts[0].clientY - pts[1].clientY);
+        }
+      }, { passive: true });
+      canvas.addEventListener('touchmove', (e) => {
+        for (const tc of e.changedTouches) activeTouches.set(tc.identifier, tc);
+        if (activeTouches.size === 2) {
+          const pts = Array.from(activeTouches.values());
+          const d = Math.hypot(pts[0].clientX - pts[1].clientX, pts[0].clientY - pts[1].clientY);
+          if (state.pinchDist) state.targetZoom = Math.max(0.58, Math.min(1.9, state.targetZoom * (d / state.pinchDist)));
+          state.pinchDist = d;
+        }
+      }, { passive: true });
+      const clearTouch = (e) => {
+        for (const tc of e.changedTouches) activeTouches.delete(tc.identifier);
+        if (activeTouches.size < 2) state.pinchDist = null;
+      };
+      canvas.addEventListener('touchend', clearTouch);
+      canvas.addEventListener('touchcancel', clearTouch);
+
+      const labelDefs = [
+        { text: 'Swings', pos: [-7.05, 3.35, 0.0], group: 0 },
+        { text: '2nd-Story Towers', pos: [-3.55, 7.9, 0.0], group: 2 },
+        { text: 'Rope Skybridge', pos: [0.0, 6.2, 0.0], group: 2 },
+        { text: 'Spiral Slide', pos: [6.55, 2.75, 0.85], group: 2 },
+        { text: 'Double Slide', pos: [-1.55, 1.3, 3.05], group: 1 },
+        { text: 'Rock Ramp', pos: [3.2, 1.25, 2.45], group: 1 },
+        { text: 'Cargo Net', pos: [-0.8, 1.25, -2.5], group: 1 },
+      ];
+
+      function render(now) {
+        const dt = Math.min(0.05, (now - state.lastFrame) / 1000);
+        state.lastFrame = now;
+        state.time += dt;
+
+        if (state.autoSpin) state.targetYaw += dt * 0.24;
+        state.yaw += (state.targetYaw - state.yaw) * Math.min(1, dt * 8);
+        state.pitch += (state.targetPitch - state.pitch) * Math.min(1, dt * 8);
+        state.zoom += (state.targetZoom - state.zoom) * Math.min(1, dt * 8);
+        state.explodeT += ((state.exploded ? 1 : 0) - state.explodeT) * Math.min(1, dt * 5.5);
+        state.antiGT += ((state.antiG ? 1 : 0) - state.antiGT) * Math.min(1, dt * 4.0);
+
+        // Soft zero-G spring bounce impulse (on toggle or double-click)
+        const kSpring = 18.0, damp = 4.2;
+        state.pulseVel += (-kSpring * state.pulseOff - damp * state.pulseVel) * dt;
+        state.pulseOff += state.pulseVel * dt;
+
+        const ag = state.antiGT;
+        const floatBob = Math.sin(state.time * 1.45) * (0.18 + ag * 0.34)
+          + Math.sin(state.time * 0.78) * ag * 0.22
+          + state.pulseOff * 0.45;
+        const agRoll = Math.sin(state.time * 0.85) * 0.055 * ag;
+        const agPitch = Math.cos(state.time * 0.68) * 0.045 * ag;
+
+        const pivotX = -0.85;
+        const pivotY = 2.65 + state.explodeT * 0.65 + ag * 0.55;
+        const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
+        const cp = Math.cos(state.pitch + agPitch), sp = Math.sin(state.pitch + agPitch);
+        const cr = Math.cos(agRoll), sr = Math.sin(agRoll);
+
+        const baseScale = Math.min(W * 0.047, H * 0.098) * state.zoom;
+        const camDist = 27.5;
+        const centerX = W * 0.5;
+        const centerY = H * 0.55;
+        const groupLift = [
+          0,
+          state.explodeT * 0.75 + ag * (0.42 + Math.sin(state.time * 1.3 + 0.9) * 0.14),
+          state.explodeT * 2.15 + ag * (1.15 + Math.sin(state.time * 1.05 + 2.1) * 0.22),
+        ];
+
+        function xform(p, group) {
+          const x0 = p[0] - pivotX;
+          const y0 = p[1] + groupLift[group] + floatBob - pivotY;
+          const z0 = p[2];
+          // Subtle zero-G roll tilt around Z
+          const x = x0 * cr - y0 * sr;
+          const y = x0 * sr + y0 * cr;
+          const z = z0;
+          const rx = x * cy + z * sy;
+          const rz = -x * sy + z * cy;
+          const ry = y * cp + rz * sp;
+          const rz2 = -y * sp + rz * cp;
+          return [rx, ry, rz2];
+        }
+
+        function project(v) {
+          const depth = camDist - v[2];
+          const k = (camDist / Math.max(2, depth)) * baseScale;
+          return [centerX + v[0] * k, centerY - v[1] * k, depth];
+        }
+
+        ctx.clearRect(0, 0, W, H);
+
+        // Floating shadow + Anti-Gravity levitation field underneath island
+        const shadowCenter = project(xform([pivotX, -2.15 - floatBob * 0.55 - ag * 0.4, 0.0], 0));
+        const shadowScale = (1 - (floatBob + 0.18) * 0.14) * baseScale;
+        const shRx = shadowScale * 9.2;
+        const shRy = shadowScale * (1.35 + Math.abs(Math.sin(state.pitch)) * 2.3);
+
+        if (state.holo || ag > 0.04) {
+          const pulse = 0.5 + 0.5 * Math.sin(state.time * 2.2);
+          const fieldAlpha = state.holo ? 1 : ag;
+          ctx.save();
+          ctx.globalAlpha = fieldAlpha;
+          const radGrad = ctx.createRadialGradient(shadowCenter[0], shadowCenter[1], shRy * 0.12, shadowCenter[0], shadowCenter[1], shRx * 1.18);
+          if (state.holo) {
+            radGrad.addColorStop(0, state.isLight ? 'rgba(14,165,233,0.22)' : 'rgba(56,189,248,0.28)');
+            radGrad.addColorStop(0.55, state.isLight ? 'rgba(14,165,233,0.08)' : 'rgba(56,189,248,0.10)');
+            radGrad.addColorStop(1, 'rgba(56,189,248,0)');
+          } else {
+            radGrad.addColorStop(0, state.isLight ? 'rgba(99,102,241,0.22)' : 'rgba(129,140,248,0.28)');
+            radGrad.addColorStop(0.45, state.isLight ? 'rgba(14,165,233,0.12)' : 'rgba(56,189,248,0.14)');
+            radGrad.addColorStop(1, 'rgba(56,189,248,0)');
+          }
+          ctx.fillStyle = radGrad;
+          ctx.beginPath();
+          ctx.ellipse(shadowCenter[0], shadowCenter[1], shRx * 1.18, shRy * 1.18, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Expanding anti-gravity repulsor rings
+          for (let ri = 0; ri < (ag > 0.04 ? 2 : 1); ri++) {
+            const rp = ((state.time * 0.65 + ri * 0.5) % 1);
+            const rScale = ag > 0.04 ? (0.52 + rp * 0.62) : (0.86 + pulse * 0.06);
+            ctx.strokeStyle = state.holo
+              ? (state.isLight ? 'rgba(2,132,199,0.48)' : 'rgba(56,189,248,0.58)')
+              : (state.isLight ? `rgba(79,70,229,${((1 - rp * 0.7) * 0.42).toFixed(3)})` : `rgba(129,140,248,${((1 - rp * 0.7) * 0.52).toFixed(3)})`);
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.ellipse(shadowCenter[0], shadowCenter[1] + (ag > 0.04 ? (1 - rp) * 10 : 0), shRx * rScale, shRy * rScale, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          ctx.setLineDash([5, 6]);
+          ctx.strokeStyle = state.isLight ? 'rgba(2,132,199,0.34)' : 'rgba(125,211,252,0.4)';
+          ctx.beginPath();
+          ctx.ellipse(shadowCenter[0], shadowCenter[1], shRx * 1.05, shRy * 1.05, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+
+          // Rising anti-gravity energy streaks beneath + around the island
+          if (ag > 0.04) {
+            ctx.save();
+            ctx.lineCap = 'round';
+            for (let i = 0; i < 14; i++) {
+              const a = (i / 14) * Math.PI * 2 + state.time * 0.28;
+              const rr = 3.2 + (i % 4) * 1.65;
+              const yStart = -2.2 + ((state.time * (1.5 + (i % 3) * 0.5) + i * 0.73) % 8.4);
+              const p1 = project(xform([pivotX + Math.cos(a) * rr, yStart, Math.sin(a) * rr * 0.58], 0));
+              const p2 = project(xform([pivotX + Math.cos(a) * rr, yStart + 0.65, Math.sin(a) * rr * 0.58], 0));
+              ctx.strokeStyle = i % 2 === 0
+                ? (state.isLight ? `rgba(14,165,233,${(0.32 * ag).toFixed(3)})` : `rgba(56,189,248,${(0.42 * ag).toFixed(3)})`)
+                : (state.isLight ? `rgba(99,102,241,${(0.28 * ag).toFixed(3)})` : `rgba(167,139,250,${(0.38 * ag).toFixed(3)})`);
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.moveTo(p1[0], p1[1]);
+              ctx.lineTo(p2[0], p2[1]);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          if (state.holo) {
+            for (const m of motes) {
+              const a = m.angle + state.time * m.speed * 0.45;
+              const sp2 = project(xform([pivotX + Math.cos(a) * m.rad, m.yBase + Math.sin(state.time * 1.8 + m.angle) * 0.35, Math.sin(a) * m.rad * 0.65], 0));
+              ctx.fillStyle = state.isLight ? 'rgba(2,132,199,0.45)' : 'rgba(125,211,252,0.65)';
+              ctx.beginPath();
+              ctx.arc(sp2[0], sp2[1], m.size, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        } else {
+          ctx.save();
+          const sGrad = ctx.createRadialGradient(shadowCenter[0], shadowCenter[1], shRy * 0.1, shadowCenter[0], shadowCenter[1], shRx);
+          sGrad.addColorStop(0, `rgba(15, 23, 32, ${state.isLight ? 0.22 : 0.42})`);
+          sGrad.addColorStop(0.55, `rgba(15, 23, 32, ${state.isLight ? 0.08 : 0.16})`);
+          sGrad.addColorStop(1, 'rgba(15, 23, 32, 0)');
+          ctx.fillStyle = sGrad;
+          ctx.beginPath();
+          ctx.ellipse(shadowCenter[0], shadowCenter[1], shRx, shRy, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        const scanY = -0.6 + ((state.time * 1.45) % 9.2);
+        const lrx = LX * cy + LZ * sy;
+        const lrz = -LX * sy + LZ * cy;
+        const lry = LY * cp + lrz * sp;
+        const lrz2 = -LY * sp + lrz * cp;
+
+        const drawList = [];
+
+        if (state.explodeT > 0.04 || ag > 0.04) {
+          const lineA = Math.max(state.explodeT, ag * 0.55);
+          for (const [gx, gz] of guidePts) {
+            const pA = project(xform([gx, 2.2, gz], 0));
+            const pB = project(xform([gx, 2.25, gz], 2));
+            drawList.push({
+              depth: (pA[2] + pB[2]) * 0.5,
+              kind: 'line',
+              pA, pB,
+              color: state.holo ? 'rgba(56,189,248,0.65)' : (ag > 0.2 ? 'rgba(129,140,248,0.45)' : (state.isLight ? 'rgba(71,85,105,0.45)' : 'rgba(148,163,184,0.45)')),
+              width: 1.15,
+              dashed: true,
+              alpha: lineA,
+            });
+          }
+        }
+
+        const dynPrims = buildDynamicPrimitives(state.time);
+        const processPrim = (pr) => {
+          const baseCol = resolveColor(pr.colorKey);
+          if (pr.type === 'face') {
+            const tv = pr.pts.map(p => xform(p, pr.group));
+            let dSum = 0, wySum = 0;
+            for (let i = 0; i < tv.length; i++) {
+              dSum += (camDist - tv[i][2]);
+              wySum += pr.pts[i][1];
+            }
+            const avgDepth = dSum / tv.length + pr.bias;
+            const avgWY = wySum / pr.pts.length;
+            const screenPts = tv.map(project);
+            let fill = baseCol;
+            let stroke = pr.stroke ? (pr.stroke.startsWith('rgba') ? pr.stroke : resolveColor(pr.stroke)) : null;
+            let alpha = pr.alpha;
+
+            if (tv.length >= 3) {
+              const ax = tv[1][0] - tv[0][0], ay = tv[1][1] - tv[0][1], az = tv[1][2] - tv[0][2];
+              const bx = tv[2][0] - tv[0][0], by = tv[2][1] - tv[0][1], bz = tv[2][2] - tv[0][2];
+              let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+              const nl = Math.hypot(nx, ny, nz) || 1;
+              nx /= nl; ny /= nl; nz /= nl;
+              if (nz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+
+              if (state.holo) {
+                const scanHit = Math.abs(avgWY - scanY) < 0.35;
+                const lit = 0.25 + 0.55 * Math.max(0, nx * lrx + ny * lry + nz * lrz2);
+                fill = scanHit
+                  ? (state.isLight ? 'rgba(2,132,199,0.42)' : 'rgba(125,211,252,0.42)')
+                  : (state.isLight ? `rgba(14,165,233,${(0.08 + lit * 0.14).toFixed(3)})` : `rgba(56,189,248,${(0.07 + lit * 0.13).toFixed(3)})`);
+                stroke = scanHit
+                  ? (state.isLight ? 'rgba(2,132,199,0.95)' : 'rgba(186,230,253,0.95)')
+                  : (state.isLight ? 'rgba(3,105,161,0.52)' : 'rgba(56,189,248,0.48)');
+                alpha = 1;
+              } else {
+                const dot = Math.max(0, nx * lrx + ny * lry + nz * lrz2);
+                const intensity = 0.62 + dot * 0.45;
+                let spec = 0;
+                if (pr.spec > 0) {
+                  const hx = lrx, hy = lry, hz = lrz2 + 1;
+                  const hl = Math.hypot(hx, hy, hz) || 1;
+                  spec = Math.pow(Math.max(0, (nx * hx + ny * hy + nz * hz) / hl), 14) * pr.spec * 0.65;
+                }
+                fill = shadeColor(baseCol, intensity, spec);
+              }
+            }
+            drawList.push({ depth: avgDepth, kind: 'face', pts: screenPts, fill, stroke, strokeWidth: pr.strokeWidth, alpha });
+          } else if (pr.type === 'line') {
+            const pA = project(xform(pr.pts[0], pr.group));
+            const pB = project(xform(pr.pts[1], pr.group));
+            drawList.push({
+              depth: (pA[2] + pB[2]) * 0.5 + pr.bias,
+              kind: 'line', pA, pB,
+              color: state.holo ? (state.isLight ? 'rgba(3,105,161,0.65)' : 'rgba(125,211,252,0.72)') : baseCol,
+              width: pr.width, dashed: pr.dashed, alpha: pr.alpha,
+            });
+          } else if (pr.type === 'dot') {
+            const p = project(xform(pr.pts[0], pr.group));
+            drawList.push({
+              depth: p[2] + pr.bias,
+              kind: 'dot', p,
+              r: Math.max(1.8, pr.radius * baseScale * (camDist / Math.max(2, p[2]))),
+              color: state.holo ? (state.isLight ? 'rgba(2,132,199,0.85)' : 'rgba(125,211,252,0.9)') : baseCol,
+              alpha: pr.alpha,
+            });
+          }
+        };
+
+        for (let i = 0; i < primitives.length; i++) processPrim(primitives[i]);
+        for (let i = 0; i < dynPrims.length; i++) processPrim(dynPrims[i]);
+
+        drawList.sort((a, b) => b.depth - a.depth);
+
+        for (let i = 0; i < drawList.length; i++) {
+          const item = drawList[i];
+          if (item.alpha < 0.999) ctx.globalAlpha = item.alpha;
+          if (item.kind === 'face') {
+            const pts = item.pts;
+            ctx.beginPath();
+            ctx.moveTo(pts[0][0], pts[0][1]);
+            for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+            ctx.closePath();
+            ctx.fillStyle = item.fill;
+            ctx.fill();
+            if (item.stroke) {
+              ctx.strokeStyle = item.stroke;
+              ctx.lineWidth = state.holo ? 0.85 : item.strokeWidth;
+              ctx.stroke();
+            }
+          } else if (item.kind === 'line') {
+            ctx.beginPath();
+            if (item.dashed) ctx.setLineDash([4, 4]);
+            ctx.moveTo(item.pA[0], item.pA[1]);
+            ctx.lineTo(item.pB[0], item.pB[1]);
+            ctx.strokeStyle = item.color;
+            ctx.lineWidth = item.width;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+            if (item.dashed) ctx.setLineDash([]);
+          } else if (item.kind === 'dot') {
+            ctx.beginPath();
+            ctx.arc(item.p[0], item.p[1], item.r, 0, Math.PI * 2);
+            ctx.fillStyle = item.color;
+            ctx.fill();
+          }
+          if (item.alpha < 0.999) ctx.globalAlpha = 1;
+        }
+
+        if (state.labels) {
+          ctx.save();
+          ctx.font = '500 12px system-ui, -apple-system, sans-serif';
+          ctx.textBaseline = 'middle';
+          for (const ld of labelDefs) {
+            const sp2 = project(xform(ld.pos, ld.group));
+            const tw = ctx.measureText(ld.text).width;
+            const px = Math.max(8, Math.min(W - tw - 18, sp2[0] - tw * 0.5 - 6));
+            const py = Math.max(30, Math.min(H - 18, sp2[1]));
+            ctx.fillStyle = state.holo ? '#38bdf8' : theme.slide;
+            ctx.beginPath();
+            ctx.arc(sp2[0], sp2[1], 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = state.isLight ? 'rgba(255,255,255,0.88)' : 'rgba(15,23,42,0.84)';
+            ctx.strokeStyle = state.holo
+              ? (state.isLight ? 'rgba(2,132,199,0.55)' : 'rgba(56,189,248,0.6)')
+              : (state.isLight ? 'rgba(100,116,139,0.35)' : 'rgba(148,163,184,0.35)');
+            ctx.lineWidth = 1;
+            const bh = 22, bw = tw + 12, bx = px, by = py - bh - 6;
+            ctx.beginPath();
+            ctx.roundRect(bx, by, bw, bh, 6);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = state.isLight ? '#0f172a' : '#f1f5f9';
+            ctx.fillText(ld.text, bx + 6, by + bh * 0.5);
+          }
+          ctx.restore();
+        }
+
+        requestAnimationFrame(render);
+      }
+
+      requestAnimationFrame(render);
+    
+      // Live Camera AR Toggle (Android Chrome & iOS Safari safe!)
+      const camVideo = document.getElementById("cam-video");
+      const btnCam = document.getElementById("btn-cam");
+      const btnCamHero = document.getElementById("btn-cam-hero");
+      const camNotice = document.getElementById("cam-notice");
+      const camNoticeMsg = document.getElementById("cam-notice-msg");
+      document.getElementById("btn-notice-ok").addEventListener("click", () => camNotice.classList.add("hidden"));
+      let camStream = null;
+      let camActive = false;
+
+      async function toggleCam() {
+        if (camActive) {
+          if (camStream) camStream.getTracks().forEach(t => t.stop());
+          camStream = null; camVideo.srcObject = null;
+          camVideo.classList.add("hidden");
+          camActive = false;
+          btnCam.textContent = "Camera AR";
+          btnCam.classList.remove("active");
+          btnCam.classList.add("cam-highlight");
+          btnCamHero.classList.remove("hidden");
+          stageWrap.style.background = "";
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          camNoticeMsg.innerHTML = "Open this link directly in <strong>Chrome</strong> (tap <strong>⋮ → Open in Chrome</strong>) to use live Camera AR!";
+          camNotice.classList.remove("hidden");
+          return;
+        }
+        try {
+          let s;
+          try {
+            s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+          } catch (e1) {
+            if (e1 && (e1.name === "OverconstrainedError" || e1.name === "NotFoundError")) {
+              s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+            } else throw e1;
+          }
+          camStream = s;
+          camVideo.muted = true;
+          camVideo.setAttribute("playsinline", "");
+          camVideo.setAttribute("webkit-playsinline", "");
+          camVideo.classList.remove("hidden");
+          camVideo.srcObject = s;
+          try { await camVideo.play(); } catch {}
+          camActive = true;
+          btnCam.textContent = "Stop AR";
+          btnCam.classList.add("active");
+          btnCam.classList.remove("cam-highlight");
+          btnCamHero.classList.add("hidden");
+          stageWrap.style.background = "transparent";
+        } catch (err) {
+          camVideo.classList.add("hidden");
+          const r = err && err.name ? err.name : "Blocked";
+          camNoticeMsg.innerHTML = r === "NotAllowedError" || r === "PermissionDeniedError"
+            ? "Camera permission blocked. In Chrome: tap the <strong>lock/tune icon</strong> → <strong>Permissions</strong> → <strong>Camera</strong> → <strong>Allow</strong>."
+            : `Could not start camera (<strong>${r}</strong>). Try opening in <strong>Chrome</strong> directly.`;
+          camNotice.classList.remove("hidden");
+        }
+      }
+      btnCam.addEventListener("click", toggleCam);
+      btnCamHero.addEventListener("click", toggleCam);
+
+    })();
+
+  </script>
+</body>
+</html>
