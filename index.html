@@ -121,13 +121,27 @@
       transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
     }
     .pill-btn.active { background: #f97316; border-color: #f97316; color: #fff; }
+    .pill-btn.cam-highlight { background: #0284c7; border-color: #38bdf8; color: #fff; }
     .pill-btn.muted { opacity: 0.55; }
+    #btn-cam-hero {
+      position: absolute; top: max(54px, calc(env(safe-area-inset-top) + 46px)); left: 50%;
+      transform: translateX(-50%);
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 9px 16px; border-radius: 999px;
+      border: 1.5px solid rgba(125,211,252,0.8);
+      background: rgba(2,132,199,0.92); color: #fff;
+      font-size: 13px; font-weight: 700; white-space: nowrap;
+      box-shadow: 0 6px 20px rgba(2,132,199,0.45);
+      cursor: pointer; z-index: 20;
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    }
+    #btn-cam-hero:active { transform: translateX(-50%) scale(0.96); }
   </style>
 </head>
 <body>
   <div class="app">
     <div id="stage-wrap">
-      <video id="cam-video" playsinline muted autoplay class="hidden"></video>
+      <video id="cam-video" playsinline webkit-playsinline muted autoplay class="hidden"></video>
       <canvas id="game"></canvas>
 
       <div class="hud">
@@ -142,6 +156,8 @@
         </div>
       </div>
 
+      <button id="btn-cam-hero" type="button">📷 Tap for Camera AR</button>
+
       <div id="callout" class="callout"></div>
 
       <div id="ar-place-bar" class="hidden">
@@ -155,7 +171,7 @@
       </div>
 
       <div id="cam-notice" class="hidden">
-        <div id="cam-notice-msg">Camera permission was blocked or unavailable — make sure you open this page over <strong>https://</strong> in Chrome and allow Camera access, or keep playing in 3D Room mode!</div>
+        <div id="cam-notice-msg">Camera permission was blocked or unavailable — make sure you open this page in <strong>Chrome</strong> (not an in-app browser) over <strong>https://</strong> and allow Camera access!</div>
         <button id="btn-notice-ok" type="button">Got it</button>
       </div>
 
@@ -175,10 +191,10 @@
 
     <div class="controls">
       <div class="ctrl-group">
+        <button id="btn-cam" type="button" class="pill-btn cam-highlight">Camera AR</button>
         <button data-surf="floor" type="button" class="pill-btn surf-btn">Floor</button>
         <button data-surf="bed" type="button" class="pill-btn surf-btn">Bed</button>
         <button data-surf="table" type="button" class="pill-btn surf-btn">Table</button>
-        <button id="btn-cam" type="button" class="pill-btn">Camera AR</button>
       </div>
       <div class="ctrl-group">
         <button id="btn-mode" type="button" class="pill-btn">60s Mode</button>
@@ -212,6 +228,7 @@
       const btnArAnchor = document.getElementById('btn-ar-anchor');
       const btnArMove = document.getElementById('btn-ar-move');
       const camNotice = document.getElementById('cam-notice');
+      const camNoticeMsg = document.getElementById('cam-notice-msg');
       const btnNoticeOk = document.getElementById('btn-notice-ok');
       const roundOver = document.getElementById('round-over');
       const roScore = document.getElementById('ro-score');
@@ -220,6 +237,7 @@
 
       const surfBtns = Array.from(document.querySelectorAll('.surf-btn'));
       const btnCam = document.getElementById('btn-cam');
+      const btnCamHero = document.getElementById('btn-cam-hero');
       const btnMode = document.getElementById('btn-mode');
       const btnMoveHoop = document.getElementById('btn-move-hoop');
       const btnSfx = document.getElementById('btn-sfx');
@@ -486,8 +504,9 @@
         surfBtns.forEach(b => {
           b.className = `pill-btn surf-btn ${b.dataset.surf === state.surface ? "active" : ""}`;
         });
-        btnCam.className = `pill-btn ${state.cameraOn ? "active" : ""}`;
+        btnCam.className = `pill-btn ${state.cameraOn ? "active" : "cam-highlight"}`;
         btnCam.textContent = state.cameraOn ? 'Stop AR' : 'Camera AR';
+        btnCamHero.classList.toggle('hidden', state.cameraOn);
         btnMode.textContent = state.arcadeMode ? 'Free Play' : '60s Mode';
         btnMode.className = `pill-btn ${state.arcadeMode ? "active" : ""}`;
         btnMoveHoop.className = `pill-btn ${state.movingHoop ? "active" : ""}`;
@@ -521,34 +540,58 @@
         syncButtons();
       }
 
-      btnCam.addEventListener('click', async () => {
+      async function toggleCameraAR() {
         unlockAudio();
         if (state.cameraOn) {
           await stopCamera();
           return;
         }
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          camNoticeMsg.innerHTML = 'This browser view doesn’t allow camera access.<br/>Tap <strong>⋮</strong> (top right) → <strong>Open in Chrome</strong>, or copy the link into Chrome directly!';
           camNotice.classList.remove('hidden');
           return;
         }
         try {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
-            audio: false,
-          });
+          let stream;
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: { ideal: 'environment' } },
+              audio: false,
+            });
+          } catch (firstErr) {
+            if (firstErr && (firstErr.name === 'OverconstrainedError' || firstErr.name === 'NotFoundError')) {
+              stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+            } else {
+              throw firstErr;
+            }
+          }
           state.camStream = stream;
-          camVideo.srcObject = stream;
-          await camVideo.play();
+          // Unhide BEFORE attaching & playing (prevents Android Chrome black/stalled video!)
+          camVideo.muted = true;
+          camVideo.setAttribute('playsinline', '');
+          camVideo.setAttribute('webkit-playsinline', '');
           camVideo.classList.remove('hidden');
+          camVideo.srcObject = stream;
+          try { await camVideo.play(); } catch {}
           state.cameraOn = true;
           state.arPlaced = false;
           state.arAnchorX = 0;
           state.arAnchorY = 0;
           syncButtons();
-        } catch {
+        } catch (err) {
+          camVideo.classList.add('hidden');
+          const reason = err && err.name ? err.name : 'Blocked';
+          if (reason === 'NotAllowedError' || reason === 'PermissionDeniedError') {
+            camNoticeMsg.innerHTML = 'Camera permission is blocked.<br/>In Chrome: tap the <strong>tune/lock icon</strong> in the address bar → <strong>Permissions</strong> → <strong>Camera</strong> → <strong>Allow</strong>, then tap Camera AR again.';
+          } else {
+            camNoticeMsg.innerHTML = `Could not start camera (<strong>${reason}</strong>).<br/>Try opening directly in <strong>Chrome</strong> (not an in-app browser) and check that no other app is using the camera.`;
+          }
           camNotice.classList.remove('hidden');
         }
-      });
+      }
+
+      btnCam.addEventListener('click', toggleCameraAR);
+      btnCamHero.addEventListener('click', toggleCameraAR);
 
       btnNoticeOk.addEventListener('click', () => camNotice.classList.add('hidden'));
       btnArAnchor.addEventListener('click', () => {
